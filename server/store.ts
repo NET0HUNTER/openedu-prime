@@ -2,6 +2,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword, sanitizeUserRecord } from './auth.js';
 import {
+  applySequencesOnCreate,
+  computeSequencePreview,
+  ensureDefaultSequences,
+  validateManualSequenceFormats,
+} from './sequences.js';
+import { sanitizeRecordValues, ValidationError } from './sanitizer.js';
+import { validateRecordIntegrity, validateRecordUnlink } from './validator.js';
+import {
+  computeAccountBalance,
+  computeInvoiceTaxBreakdown,
+  computeJournalDashboardStats,
+  findDuplicateMoves,
+  findDuplicatePayments,
+  findOutstandingCreditsForInvoice,
+} from './accounting/gl.js';
+import { extractAndVaultSecrets, maskRecordSecrets, MODEL_SECRET_FIELDS } from './accounting/secrets.js';
+import { createStorageAdapter, POSTGRES_SCHEMA_DDL, type StorageAdapter } from './storage.js';
+import {
   ALL_MODELS,
   CORE_SAFE_READ_MODELS,
   MODEL_MAP,
@@ -26,6 +44,14 @@ const DB_FILE = path.join(DATA_DIR, 'db.json');
 export class Store {
   private state: DbState = { seedProfile: 'oshwal', nextIds: {}, tables: {} };
   private batchDepth = 0;
+  private adapter: StorageAdapter = createStorageAdapter(DATA_DIR);
+
+  getStorageStatus() {
+    return {
+      ...this.adapter.health(),
+      postgresSchemaAvailable: Boolean(POSTGRES_SCHEMA_DDL),
+    };
+  }
 
   withBatch<T>(fn: () => T): T {
     this.batchDepth++;
@@ -37,7 +63,36 @@ export class Store {
     }
   }
 
+  /**
+   * ACID-like in-memory transaction with snapshot rollback on error + atomic persistence commit
+   * (atomic temp-file swap for JSON, or `BEGIN IMMEDIATE ... COMMIT` WAL transaction for SQLite).
+   */
+  withTransaction<T>(fn: () => T): T {
+    const snapshot = JSON.stringify(this.state);
+    this.batchDepth++;
+    try {
+      const res = fn();
+      this.batchDepth--;
+      if (this.batchDepth === 0) this.save();
+      return res;
+    } catch (err) {
+      this.batchDepth = Math.max(0, this.batchDepth - 1);
+      this.state = JSON.parse(snapshot);
+      throw err;
+    }
+  }
+
   load(): boolean {
+    if (this.adapter.driver === 'sqlite') {
+      const loaded = this.adapter.load();
+      if (!loaded) return false;
+      this.state = {
+        seedProfile: (loaded.tables['_meta']?.[0]?.seedProfile as 'oshwal' | 'default') || 'oshwal',
+        nextIds: loaded.seq ?? {},
+        tables: (loaded.tables ?? {}) as Record<string, Rec[]>,
+      };
+      return true;
+    }
     if (!fs.existsSync(DB_FILE)) return false;
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     this.state = JSON.parse(raw);
@@ -46,8 +101,26 @@ export class Store {
 
   save(): void {
     if (this.batchDepth > 0 || process.env.VITEST || process.env.NODE_ENV === 'test') return;
+    if (this.adapter.driver === 'sqlite') {
+      this.adapter.save({
+        seq: this.state.nextIds,
+        tables: {
+          ...this.state.tables,
+          _meta: [{ id: 1, seedProfile: this.state.seedProfile }],
+        },
+      });
+      return;
+    }
     fs.mkdirSync(DATA_DIR, { recursive: true });
-    fs.writeFileSync(DB_FILE, JSON.stringify(this.state, null, 2), 'utf8');
+    const payload = JSON.stringify(this.state, null, 2);
+    const tmpFile = `${DB_FILE}.tmp.${process.pid}`;
+    try {
+      fs.writeFileSync(tmpFile, payload, 'utf8');
+      fs.renameSync(tmpFile, DB_FILE);
+    } catch {
+      fs.writeFileSync(DB_FILE, payload, 'utf8');
+      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch { /* ignore */ }
+    }
   }
 
   reset(profile: 'oshwal' | 'default'): void {
@@ -154,7 +227,11 @@ export class Store {
           targetField = 'id';
         }
         const matches = matchVal
-          ? this.all(s.model).filter((t) => Number(t[targetField]) === Number(matchVal))
+          ? this.all(s.model).filter((t) => {
+              if (Number(t[targetField]) !== Number(matchVal)) return false;
+              if (s.model === 'account.move' && t.move_type === 'entry') return false;
+              return true;
+            })
           : [];
         const sum = s.sum ? matches.reduce((acc, m) => acc + Number(m[s.sum!] ?? 0), 0) : undefined;
         const domain = matchVal ? { [targetField]: matchVal } : { [targetField]: -1 };
@@ -185,12 +262,35 @@ export class Store {
     }
     if (model === 'op.attendance.sheet') {
       const lines = this.all('op.attendance.line').filter((l) => Number(l.attendance_id) === rec.id);
-      out._attendance_stats = {
-        present: lines.filter((l) => Boolean(l.present)).length,
-        absent: lines.filter((l) => Boolean(l.absent)).length,
-        excused: lines.filter((l) => Boolean(l.excused)).length,
-        late: lines.filter((l) => Boolean(l.late)).length,
-      };
+      const present = lines.filter((l) => Boolean(l.present)).length;
+      const absent = lines.filter((l) => Boolean(l.absent)).length;
+      const excused = lines.filter((l) => Boolean(l.excused)).length;
+      const late = lines.filter((l) => Boolean(l.late)).length;
+      const total = lines.length;
+      out._attendance_stats = { present, absent, excused, late };
+      if (total > 0) {
+        out.total_present = present;
+        out.total_absent = absent;
+        out.excused_count = excused;
+        out.late_count = late;
+        out.attendance_percentage = Math.round(((present + late) / total) * 100);
+      }
+    }
+    if (model === 'op.fees.plan') {
+      const planLines = this.all('op.fees.plan.line').filter((l) => Number(l.fees_plan_id) === rec.id);
+      const paidFromLines = planLines
+        .filter((l) => l.state === 'paid')
+        .reduce((s, l) => s + Number(l.amount ?? 0), 0);
+      const stuPaidMoves = rec.student_id
+        ? this.all('account.move')
+            .filter((m) => Number(m.student_id) === Number(rec.student_id) && m.move_type === 'out_invoice')
+            .reduce((s, m) => s + Math.max(0, Number(m.amount_total ?? 0) - Number(m.payment_state === 'paid' ? 0 : (m.amount_residual ?? m.amount_total ?? 0))), 0)
+        : 0;
+      const computedPaid = Math.max(Number(rec.paid_amount ?? 0), paidFromLines, stuPaidMoves);
+      out.paid_amount = Math.round(computedPaid * 100) / 100;
+      if (out.total_amount) {
+        out.balance_amount = Math.max(0, Math.round((Number(out.total_amount) - out.paid_amount) * 100) / 100);
+      }
     }
     if (model === 'op.media.type') {
       const mediaIds = new Set(this.all('op.media').filter((m) => Number(m.media_type_id) === rec.id).map((m) => m.id));
@@ -206,29 +306,30 @@ export class Store {
       };
     }
     if (model === 'account.journal') {
-      const moves = this.all('account.move');
-      const matching = rec.type === 'sale'
-        ? moves.filter((m) => m.move_type === 'out_invoice')
-        : rec.type === 'purchase'
-        ? moves.filter((m) => m.move_type === 'in_invoice')
-        : [];
-      const draftMoves = matching.filter((m) => m.state === 'draft');
-      const unpaidMoves = matching.filter((m) => m.state === 'posted' && m.payment_state !== 'paid');
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const lateMoves = unpaidMoves.filter((m) => m.invoice_date_due && String(m.invoice_date_due) < todayIso);
-      const txDone = this.all('payment.transaction').filter((t) => t.state === 'done');
-      const bankBalance = txDone.reduce((s, t) => s + Number(t.amount ?? 0), 0);
-      const unpaidAmount = unpaidMoves.reduce((s, m) => s + Number(m.amount_residual ?? m.amount_total ?? 0), 0);
-      const lateAmount = lateMoves.reduce((s, m) => s + Number(m.amount_residual ?? m.amount_total ?? 0), 0);
-      out._journal_stats = {
-        toValidate: draftMoves.length,
-        unpaidCount: unpaidMoves.length,
-        unpaidAmount,
-        lateCount: lateMoves.length,
-        lateAmount,
-        balance: rec.type === 'bank' ? bankBalance : rec.type === 'cash' ? 45000 : matching.reduce((s, m) => s + Number(m.amount_total ?? 0), 0),
-        chartBars: rec.type === 'sale' ? [32, 58, 44, 78, 65, 92] : rec.type === 'purchase' ? [18, 28, 22, 35, 14, 26] : [40, 62, 55, 74, 82, 95],
-      };
+      out._journal_stats = computeJournalDashboardStats(this, rec);
+    }
+    if (model === 'account.account') {
+      out.current_balance = computeAccountBalance(this, rec.id);
+    }
+    if (MODEL_SECRET_FIELDS[model]) {
+      Object.assign(out, maskRecordSecrets(model, out));
+    }
+    if (model === 'account.move') {
+      if (rec.state === 'posted' && (rec.move_type === 'out_invoice' || rec.move_type === 'in_invoice')) {
+        out._outstanding_credits = findOutstandingCreditsForInvoice(this, rec);
+      }
+      if (rec.state === 'draft' && rec.move_type !== 'entry') {
+        const dups = findDuplicateMoves(this, rec);
+        if (dups.length > 0) {
+          out._duplicate_moves = dups.map((d) => ({ id: d.id, name: d.name, amount_total: d.amount_total, state: d.state }));
+        }
+      }
+    }
+    if (model === 'account.payment' && rec.state === 'draft') {
+      const dups = findDuplicatePayments(this, rec);
+      if (dups.length > 0) {
+        out._duplicate_payments = dups.map((d) => ({ id: d.id, name: d.name, amount: d.amount, date: d.date, state: d.state }));
+      }
     }
     if (model === 'helpdesk.team') {
       const tickets = this.all('helpdesk.ticket');
@@ -241,6 +342,9 @@ export class Store {
         urgent: tickets.filter((t) => Number(t.priority ?? 0) >= 2 && t.stage !== 'done').length,
         overdue: 0,
       };
+    }
+    if (model === 'ir.sequence') {
+      out.preview = computeSequencePreview(rec, this);
     }
     if (model === 'op.route.register') {
       out._agreement_count = this.all('op.transportation.agreement').filter((a) => Number(a.route_register_id) === rec.id).length;
@@ -318,7 +422,9 @@ export class Store {
         }
       }
     }
-    Object.assign(rec, vals, { id });
+    const { cleaned } = sanitizeRecordValues(model, vals, undefined, { strictFormat: false });
+    const vaulted = extractAndVaultSecrets(model, id, cleaned);
+    Object.assign(rec, vaulted, { id });
     if (def) {
       for (const f of Object.values(def.fields)) {
         if (f.type === 'one2many') {
@@ -326,29 +432,95 @@ export class Store {
         }
       }
     }
-    if (model === 'op.admission' && !rec.application_number) rec.application_number = `AD${String(id).padStart(4, '0')}`;
-    if (model === 'op.student' && !rec.gr_no) rec.gr_no = `OAN/${new Date().getFullYear()}/${String(id).padStart(4, '0')}`;
-    if (model === 'account.move' && !rec.name) rec.name = `INV/${new Date().getFullYear()}/${String(id).padStart(4, '0')}`;
+    applySequencesOnCreate(this, model, rec);
+    if (model === 'ir.sequence') {
+      rec.preview = computeSequencePreview(rec, this);
+    }
     if (model === 'account.move' && rec.amount_residual === undefined && rec.amount_total !== undefined) rec.amount_residual = rec.amount_total;
-    if (model === 'op.notice' && !rec.notice_number) rec.notice_number = `NTC/${String(id).padStart(4, '0')}`;
-    if (model === 'op.circular' && !rec.circular_number) rec.circular_number = `CIR/${String(id).padStart(4, '0')}`;
-    if (model === 'helpdesk.ticket' && !rec.ticket_seq) rec.ticket_seq = `TKT${String(id).padStart(4, '0')}`;
-    if (model === 'op.assignment' && !rec.sequence) rec.sequence = `ASG/${String(id).padStart(4, '0')}`;
-    if (model === 'grading.assignment' && !rec.sequence) rec.sequence = `GA/${String(id).padStart(4, '0')}`;
-    if (model === 'op.subject.registration' && !rec.name) rec.name = `SUBREG/${String(id).padStart(4, '0')}`;
-    if (model === 'op.student.withdrawal' && !rec.name) rec.name = `WD/${String(id).padStart(4, '0')}`;
-    if (model === 'op.library.card' && !rec.number) rec.number = `LCB${String(id).padStart(7, '0')}`;
-    if (model === 'e.sign.request' && !rec.name) rec.name = `ESIGN/${String(id).padStart(4, '0')}`;
-    if (model === 'sale.order' && !rec.name) rec.name = `S${String(id).padStart(5, '0')}`;
-    if (model === 'purchase.order' && !rec.name) rec.name = `P${String(id).padStart(5, '0')}`;
-    if (model === 'op.fees.plan' && !rec.name) rec.name = `FP/${String(id).padStart(4, '0')}`;
+
+    if (model === 'hr.leave' && !rec.employee_id && authorId) {
+      const authorUser = this.byId('res.users', authorId);
+      if (authorUser?.employee_id) {
+        rec.employee_id = authorUser.employee_id;
+      } else {
+        const fac = this.all('op.faculty').find((f) => Number(f.user_id) === authorId);
+        if (fac?.emp_id) rec.employee_id = fac.emp_id;
+        else {
+          const emp = this.all('hr.employee').find((e) => Number(e.user_id) === authorId);
+          if (emp) rec.employee_id = emp.id;
+        }
+      }
+    }
+    if (model === 'helpdesk.ticket') {
+      rec.create_uid = rec.create_uid ?? authorId;
+      if (authorId) {
+        const authorUser = this.byId('res.users', authorId);
+        if (authorUser) {
+          if (!rec.partner_name && authorUser.name) rec.partner_name = authorUser.name;
+          if (!rec.email && authorUser.login) rec.email = authorUser.login;
+        }
+      }
+    }
+
+    rec.create_uid = rec.create_uid ?? authorId;
+    rec.create_date = rec.create_date ?? new Date().toISOString();
+    rec.write_uid = authorId;
+    rec.write_date = new Date().toISOString();
+
+    if (model === 'op.attendance.line' && vals.attendance_id && vals.student_id) {
+      const existingLine = this.all('op.attendance.line').find(
+        (l) => Number(l.attendance_id) === Number(vals.attendance_id) && Number(l.student_id) === Number(vals.student_id),
+      );
+      if (existingLine) {
+        return this.write('op.attendance.line', existingLine.id, vals, authorId, logChatter);
+      }
+    }
 
     if (model === 'op.exam.attendees' && rec.marks !== undefined && !rec.grade) {
-      const m = Number(rec.marks);
-      rec.grade = m >= 90 ? '9' : m >= 80 ? '8' : m >= 70 ? '7' : m >= 60 ? '6' : m >= 50 ? '5' : m >= 40 ? '4' : m >= 30 ? '3' : m >= 20 ? '2' : m >= 10 ? '1' : 'U';
+      const exam = rec.exam_id ? this.byId('op.exam', Number(rec.exam_id)) : undefined;
+      const sess = exam?.session_id ? this.byId('op.exam.session', Number(exam.session_id)) : undefined;
+      const stu = rec.student_id ? this.byId('op.student', Number(rec.student_id)) : undefined;
+      rec.grade = this.resolveGradeForScore(Number(rec.marks), Number(exam?.course_id || sess?.course_id || stu?.course_id || 0) || undefined);
+    }
+    if (model === 'op.attendance.sheet') {
+      const reg = rec.register_id ? this.byId('op.attendance.register', Number(rec.register_id)) : undefined;
+      if (reg) {
+        if (!rec.course_id && reg.course_id) rec.course_id = reg.course_id;
+        if (!rec.batch_id && reg.batch_id) rec.batch_id = reg.batch_id;
+        if (!rec.subject_id && reg.subject_id) rec.subject_id = reg.subject_id;
+        if (!rec.slot_id && reg.slot_id) rec.slot_id = reg.slot_id;
+        if (!rec.house_id && reg.house_id) rec.house_id = reg.house_id;
+        if (!rec.faculty_id && reg.class_teacher_id) rec.faculty_id = reg.class_teacher_id;
+        if (!rec.company_id && reg.company_id) rec.company_id = reg.company_id;
+      }
+      if (!rec.faculty_id && rec.batch_id) {
+        const batch = this.byId('op.batch', Number(rec.batch_id));
+        if (batch?.class_teacher_id) rec.faculty_id = batch.class_teacher_id;
+      }
+      if (!rec.name) {
+        const prefix = reg?.code || (rec.batch_id ? this.byId('op.batch', Number(rec.batch_id))?.code : '') || 'ATT';
+        rec.name = `${prefix}-${String(rec.attendance_date || new Date().toISOString().slice(0, 10))}`;
+      }
+    }
+    if (model === 'op.attendance.line') {
+      if (rec.attendance_id) {
+        const sheet = this.byId('op.attendance.sheet', Number(rec.attendance_id));
+        if (sheet) {
+          if (!rec.course_id && sheet.course_id) rec.course_id = sheet.course_id;
+          if (!rec.batch_id && sheet.batch_id) rec.batch_id = sheet.batch_id;
+          if (!rec.attendance_date && sheet.attendance_date) rec.attendance_date = sheet.attendance_date;
+          if (!rec.company_id && sheet.company_id) rec.company_id = sheet.company_id;
+        }
+      }
+      this.enforceExclusiveAttendanceStatus(rec, vals);
     }
     if (model === 'account.move.line') {
-      rec.price_subtotal = Number(rec.quantity ?? 1) * Number(rec.price_unit ?? 0);
+      if (rec.price_subtotal === undefined || vals.quantity !== undefined || vals.price_unit !== undefined) {
+        rec.price_subtotal = Number(rec.quantity ?? 1) * Number(rec.price_unit ?? 0);
+      }
+      if (rec.debit !== undefined || rec.credit !== undefined) {
+        rec.balance = Math.round((Number(rec.debit ?? 0) - Number(rec.credit ?? 0)) * 100) / 100;
+      }
     }
     if (model === 'res.users') {
       if (typeof rec.initial_password === 'string' && rec.initial_password.trim() !== '') {
@@ -395,6 +567,21 @@ export class Store {
     }
     if (model === 'op.course.enrollment.line' && rec.enrollment_id) {
       this.recomputeEnrollmentProgress(Number(rec.enrollment_id));
+    }
+    if (model === 'op.course.module' && rec.course_id) {
+      this.recomputeCourseTotals(Number(rec.course_id));
+    }
+    if (model === 'op.attendance.sheet' && !Array.isArray(vals.attendance_line) && this.getSettings().attendance_auto_populate_roster !== false) {
+      this.populateAttendanceSheetRoster(id, authorId);
+    }
+    if (model === 'op.student' || model === 'op.parent') {
+      this.syncStudentParentLinks(model, rec);
+    }
+    if (model === 'op.library.card') {
+      this.syncLibraryCardLink(rec);
+    }
+    if (model === 'op.media.unit' && rec.media_id) {
+      this.recomputeMediaUnits(Number(rec.media_id));
     }
     if (logChatter && model !== 'mail.message' && model !== 'queue.job') {
       this.logMessage(model, id, `${def?.string ?? model} created.`, authorId, 'notification');
@@ -518,6 +705,7 @@ export class Store {
 
   ensureSecurityBootstrap(): void {
     this.syncSystemModelsCatalog();
+    ensureDefaultSequences(this);
     const roles = this.all('res.users.role');
     const roleIds = new Set(roles.map((r) => r.id));
     this.state.tables['ir.model.access'] = this.all('ir.model.access').filter((l) => roleIds.has(Number(l.role_id)));
@@ -553,40 +741,381 @@ export class Store {
 
   private recomputeInvoiceTotals(moveId: number): void {
     const inv = this.byId('account.move', moveId);
-    if (!inv) return;
-    const lines = this.all('account.move.line').filter((l) => Number(l.move_id) === moveId);
-    if (lines.length === 0) return;
+    if (!inv || inv.move_type === 'entry') return;
+    const productLines = this.all('account.move.line').filter(
+      (l) => Number(l.move_id) === moveId && (!l.display_type || l.display_type === 'product'),
+    );
+    if (productLines.length === 0) return;
     const prevTotal = Number(inv.amount_total ?? 0);
     const prevResidual = Number(inv.amount_residual ?? prevTotal);
     const alreadyPaid = Math.max(0, prevTotal - prevResidual);
-    const nextTotal = lines.reduce((sum, l) => sum + Number(l.price_subtotal ?? (Number(l.quantity ?? 1) * Number(l.price_unit ?? 0))), 0);
-    inv.amount_total = nextTotal;
-    inv.amount_residual = Math.max(0, nextTotal - alreadyPaid);
+    const bd = computeInvoiceTaxBreakdown(this, inv);
+    inv.amount_untaxed = bd.amountUntaxed;
+    inv.amount_tax = bd.amountTax;
+    inv.amount_total = bd.amountTotal;
+    inv.amount_residual = Math.max(0, bd.amountTotal - alreadyPaid);
+  }
+
+  private recomputeCourseTotals(courseId: number): void {
+    const crs = this.byId('op.course', courseId);
+    if (!crs) return;
+    const lessons = this.all('op.course.module').filter(
+      (m) => Number(m.course_id) === courseId && m.is_published !== false && m.active !== false && !m.is_module,
+    );
+    crs.total_modules = lessons.length;
+    crs.total_time = Math.round(lessons.reduce((sum, m) => sum + Number(m.completion_time ?? 0), 0) * 100) / 100;
   }
 
   private recomputeEnrollmentProgress(enrollmentId: number): void {
     const enr = this.byId('op.course.enrollment', enrollmentId);
     if (!enr) return;
     const lines = this.all('op.course.enrollment.line').filter((l) => Number(l.enrollment_id) === enrollmentId);
-    if (lines.length === 0) return;
-    const done = lines.filter((l) => Boolean(l.is_completed)).length;
-    const pct = Math.round((done / lines.length) * 100);
+    const publishedIds = new Set(
+      this.all('op.course.module')
+        .filter((m) => Number(m.course_id) === Number(enr.course_id) && m.is_published !== false && m.active !== false && !m.is_module)
+        .map((m) => Number(m.id)),
+    );
+    if (publishedIds.size === 0) {
+      enr.progress = 0;
+      return;
+    }
+    const done = lines.filter((l) => Boolean(l.is_completed) && publishedIds.has(Number(l.module_id))).length;
+    const pct = Math.min(100, Math.round((done / publishedIds.size) * 100));
     enr.progress = pct;
     if (pct === 100) {
       enr.state = 'done';
       enr.completion_date = new Date().toISOString();
+    } else if (enr.state === 'done') {
+      enr.state = 'in_progress';
+      enr.completion_date = null;
     } else if (done > 0 && enr.state === 'draft') {
       enr.state = 'in_progress';
     }
+  }
+
+  /** Resolve a letter/rubric/points grade purely from the configured op.grade.scale table (zero hardcoding). */
+  resolveGradeForScore(score: number, courseId?: number): string {
+    const course = courseId ? this.byId('op.course', Number(courseId)) : undefined;
+    const scaleId = Number(course?.grade_scale_id || 0) ||
+      Number(this.all('op.grade.scale').find((s) => s.state === 'active' && s.active !== false)?.id || 0);
+    if (!scaleId) return '';
+    const bands = this.all('op.grade.scale.line')
+      .filter((l) => Number(l.scale_id) === scaleId)
+      .sort((a, b) => Number(b.min_pct ?? 0) - Number(a.min_pct ?? 0));
+    const hit = bands.find((b) => score >= Number(b.min_pct ?? 0) && score <= Number(b.max_pct ?? 100));
+    if (hit) return String(hit.name ?? '');
+    const lowerHit = bands.find((b) => score >= Number(b.min_pct ?? 0));
+    return String((lowerHit ?? bands[bands.length - 1])?.name ?? '');
+  }
+
+  /** Guarantee mutually exclusive status flags on op.attendance.line (Present | Late | Excused | Absent). */
+  enforceExclusiveAttendanceStatus(rec: Rec, vals: Record<string, unknown>): void {
+    const setOnly = (winner: 'present' | 'late' | 'excused' | 'absent') => {
+      rec.present = winner === 'present';
+      rec.late = winner === 'late';
+      rec.excused = winner === 'excused';
+      rec.absent = winner === 'absent';
+    };
+    if (vals.absent === true) { setOnly('absent'); return; }
+    if (vals.excused === true) { setOnly('excused'); return; }
+    if (vals.late === true) { setOnly('late'); return; }
+    if (vals.present === true) { setOnly('present'); return; }
+    // Ensure at most one flag remains true if multiple were passed or existed
+    if (rec.absent) setOnly('absent');
+    else if (rec.excused) setOnly('excused');
+    else if (rec.late) setOnly('late');
+    else if (rec.present) setOnly('present');
+  }
+
+  /** Auto-populate active stream/house/course students onto an attendance sheet and mark approved leaves as Excused. */
+  populateAttendanceSheetRoster(sheetId: number, authorId = 1): number {
+    const sheet = this.byId('op.attendance.sheet', sheetId);
+    if (!sheet) return 0;
+    const reg = sheet.register_id ? this.byId('op.attendance.register', Number(sheet.register_id)) : undefined;
+    const houseId = Number(sheet.house_id || reg?.house_id || 0);
+    const batchId = Number(sheet.batch_id || reg?.batch_id || 0);
+    const courseId = Number(sheet.course_id || reg?.course_id || 0);
+    if (!houseId && !batchId && !courseId) return 0;
+
+    const students = this.all('op.student').filter((s) => {
+      if (s.alumni_boolean) return false;
+      if (houseId) return Number(s.house_id) === houseId;
+      if (batchId) return Number(s.batch_id) === batchId;
+      return Number(s.course_id) === courseId;
+    });
+    if (students.length === 0) return 0;
+
+    const existingStudentIds = new Set(
+      this.all('op.attendance.line')
+        .filter((l) => Number(l.attendance_id) === sheetId)
+        .map((l) => Number(l.student_id)),
+    );
+    const attDate = String(sheet.attendance_date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const approvedLeaves = this.all('student.leave.request').filter((lv) => {
+      if (lv.state !== 'approve') return false;
+      const s = String(lv.start_date || '').slice(0, 10);
+      const e = String(lv.end_date || lv.start_date || '').slice(0, 10);
+      return Boolean(s) && attDate >= s && attDate <= e;
+    });
+    const excusedStudentIds = new Set(approvedLeaves.map((lv) => Number(lv.student_id)));
+
+    let added = 0;
+    for (const stu of students) {
+      if (existingStudentIds.has(stu.id)) continue;
+      const isExcused = excusedStudentIds.has(stu.id);
+      this.create('op.attendance.line', {
+        attendance_id: sheetId,
+        student_id: stu.id,
+        course_id: sheet.course_id || stu.course_id,
+        batch_id: sheet.batch_id || stu.batch_id,
+        attendance_date: attDate,
+        present: !isExcused,
+        excused: isExcused,
+        absent: false,
+        late: false,
+        remark: isExcused ? 'Approved Leave / Exeat' : '',
+        state: sheet.state || 'draft',
+        company_id: sheet.company_id || stu.company_id,
+      }, authorId, false);
+      added++;
+    }
+    return added;
+  }
+
+  /** Keep `op.library.card` synced with `op.student.library_card_id` / `op.faculty.library_card_id` & default card type. */
+  private syncLibraryCardLink(card: Rec): void {
+    const holderType = String(card.type || (card.faculty_id ? 'faculty' : 'student'));
+    card.type = holderType;
+    if (!card.library_card_type_id) {
+      const types = this.all('op.library.card.type');
+      const matched = types.find((t) => String(t.name || '').toLowerCase().includes(holderType)) ?? types[0];
+      if (matched) {
+        card.library_card_type_id = matched.id;
+        if (!card.card_type) card.card_type = matched.name;
+      }
+    }
+    if (card.student_id) {
+      const stu = this.byId('op.student', Number(card.student_id));
+      if (stu) {
+        if (!card.partner_id && stu.partner_id) card.partner_id = stu.partner_id;
+        if (card.active !== false) stu.library_card_id = card.id;
+        else if (Number(stu.library_card_id) === card.id) stu.library_card_id = null;
+      }
+    }
+    if (card.faculty_id) {
+      const fac = this.byId('op.faculty', Number(card.faculty_id));
+      if (fac) {
+        if (card.active !== false) fac.library_card_id = card.id;
+        else if (Number(fac.library_card_id) === card.id) fac.library_card_id = null;
+      }
+    }
+  }
+
+  /** Recompute physical copy count on `op.media.total_units`. */
+  private recomputeMediaUnits(mediaId: number): void {
+    const media = this.byId('op.media', mediaId);
+    if (!media) return;
+    media.total_units = this.all('op.media.unit').filter((u) => Number(u.media_id) === mediaId && u.active !== false).length;
+  }
+
+  /** Maintain automatic bi-directional sync between `op.student.parent_ids` and `op.parent.student_ids`. */
+  private syncStudentParentLinks(sourceModel: 'op.student' | 'op.parent', rec: Rec): void {
+    if (sourceModel === 'op.student') {
+      const targetParentIds = new Set<number>(Array.isArray(rec.parent_ids) ? rec.parent_ids.map(Number).filter(Boolean) : []);
+      for (const par of this.all('op.parent')) {
+        const curStudents = Array.isArray(par.student_ids) ? par.student_ids.map(Number).filter(Boolean) : [];
+        const hasStu = curStudents.includes(rec.id);
+        if (targetParentIds.has(par.id) && !hasStu) {
+          par.student_ids = [...curStudents, rec.id];
+        } else if (!targetParentIds.has(par.id) && hasStu && Array.isArray(rec.parent_ids)) {
+          par.student_ids = curStudents.filter((sid) => sid !== rec.id);
+        }
+      }
+    } else if (sourceModel === 'op.parent') {
+      const targetStudentIds = new Set<number>(Array.isArray(rec.student_ids) ? rec.student_ids.map(Number).filter(Boolean) : []);
+      for (const stu of this.all('op.student')) {
+        const curParents = Array.isArray(stu.parent_ids) ? stu.parent_ids.map(Number).filter(Boolean) : [];
+        const hasPar = curParents.includes(rec.id);
+        if (targetStudentIds.has(stu.id) && !hasPar) {
+          stu.parent_ids = [...curParents, rec.id];
+        } else if (!targetStudentIds.has(stu.id) && hasPar && Array.isArray(rec.student_ids)) {
+          stu.parent_ids = curParents.filter((pid) => pid !== rec.id);
+        }
+      }
+    }
+  }
+
+  /** Validated & sanitized create for all user-facing RPC / REST / Public endpoints. */
+  validatedCreate(model: string, vals: Record<string, unknown>, authorId = 1, logChatter = true): { record: Rec; warnings: string[] } {
+    const def = MODEL_MAP[model];
+    const { cleaned, fieldErrors } = sanitizeRecordValues(model, vals, undefined, { strictFormat: true });
+    if (Object.keys(fieldErrors).length > 0) {
+      throw new ValidationError(fieldErrors);
+    }
+    // Build preview of merged defaults + cleaned values for relational/campus/required validation
+    const preview: Record<string, any> = {};
+    if (def) {
+      for (const f of Object.values(def.fields)) {
+        if (cleaned[f.name] !== undefined) continue;
+        if (f.default === 'now') preview[f.name] = new Date().toISOString().slice(0, 16).replace('T', ' ');
+        else if (f.default === 'today') preview[f.name] = new Date().toISOString().slice(0, 10);
+        else if (f.default === 'true') preview[f.name] = true;
+        else if (f.default === 'false') preview[f.name] = false;
+        else if (f.default === 'company') preview[f.name] = this.all('res.company')[0]?.id ?? 1;
+        else if (f.default !== undefined) preview[f.name] = f.default;
+      }
+    }
+    Object.assign(preview, cleaned);
+    // Ergonomic auto-derivation before required checks (e.g. student_id -> partner_id/company_id on account.move)
+    if (model === 'account.move') {
+      if (preview.student_id) {
+        const stu = this.byId('op.student', Number(preview.student_id));
+        if (stu?.partner_id && !preview.partner_id) { preview.partner_id = stu.partner_id; cleaned.partner_id = stu.partner_id; }
+        if (stu?.company_id && !cleaned.company_id) { preview.company_id = stu.company_id; cleaned.company_id = stu.company_id; }
+      }
+      if (!preview.invoice_date_due && preview.invoice_date) {
+        preview.invoice_date_due = preview.invoice_date;
+        cleaned.invoice_date_due = preview.invoice_date;
+      }
+    }
+    if (model === 'student.leave.request') {
+      if (!preview.leave_type) {
+        const defType = this.all('student.leave.type')[0];
+        if (defType) { preview.leave_type = defType.id; cleaned.leave_type = defType.id; }
+      }
+      if (!cleaned.start_date && cleaned.from_date) { preview.start_date = cleaned.from_date; cleaned.start_date = cleaned.from_date; }
+      if (!cleaned.end_date && cleaned.to_date) { preview.end_date = cleaned.to_date; cleaned.end_date = cleaned.to_date; }
+    }
+    // Validate custom sequence format regex if manual value was provided (without incrementing counters)
+    const seqErrors = validateManualSequenceFormats(this, model, preview);
+    if (Object.keys(seqErrors).length > 0) {
+      throw new ValidationError(seqErrors);
+    }
+    const { warnings } = validateRecordIntegrity(this, model, preview, cleaned, 'create');
+    const record = this.create(model, cleaned, authorId, logChatter);
+    const settings = this.getSettings();
+
+    // Direct Student Registration onboarding (when created directly in SIS without Admissions)
+    if (model === 'op.student') {
+      const patch: Record<string, unknown> = {};
+      const fullName = [record.first_name, record.middle_name, record.last_name].filter(Boolean).join(' ') || record.name || `Student #${record.id}`;
+      if (!record.partner_id) {
+        const partner = this.create('res.partner', {
+          name: fullName,
+          email: record.email || undefined,
+          phone: record.phone || undefined,
+          is_student: true,
+          street: record.street || undefined,
+          city: record.city || undefined,
+          company_id: record.company_id,
+        }, authorId, false);
+        patch.partner_id = partner.id;
+      }
+      if (record.course_id) {
+        const hasCourse = this.all('op.student.course').some((sc) => Number(sc.student_id) === record.id && sc.state === 'running');
+        if (!hasCourse) {
+          this.create('op.student.course', {
+            student_id: record.id,
+            course_id: record.course_id,
+            batch_id: record.batch_id || undefined,
+            state: 'running',
+            company_id: record.company_id,
+          }, authorId, false);
+        }
+      }
+      if (settings.auto_issue_library_card !== false && !record.library_card_id) {
+        const types = this.all('op.library.card.type');
+        const stuCardType = types.find((t) => String(t.name || '').toLowerCase().includes('student')) ?? types[0];
+        const card = this.create('op.library.card', {
+          type: 'student',
+          student_id: record.id,
+          partner_id: patch.partner_id || record.partner_id,
+          library_card_type_id: stuCardType?.id,
+          card_type: stuCardType?.name || 'Standard Student',
+          company_id: record.company_id,
+        }, authorId, false);
+        patch.library_card_id = card.id;
+      }
+      if (Object.keys(patch).length > 0) {
+        const updated = this.write('op.student', record.id, patch, authorId, false);
+        return { record: updated, warnings };
+      }
+    }
+
+    // Direct Faculty Registration onboarding: auto-issue Faculty Library Card when enabled
+    if (model === 'op.faculty' && settings.auto_issue_library_card !== false && !record.library_card_id) {
+      const types = this.all('op.library.card.type');
+      const facCardType = types.find((t) => String(t.name || '').toLowerCase().includes('faculty') || String(t.name || '').toLowerCase().includes('staff')) ?? types[0];
+      const card = this.create('op.library.card', {
+        type: 'faculty',
+        faculty_id: record.id,
+        library_card_type_id: facCardType?.id,
+        card_type: facCardType?.name || 'Faculty Card',
+        company_id: record.company_id,
+      }, authorId, false);
+      const updated = this.write('op.faculty', record.id, { library_card_id: card.id }, authorId, false);
+      return { record: updated, warnings };
+    }
+
+    return { record, warnings };
+  }
+
+  /** Validated & sanitized write for all user-facing RPC / REST endpoints. */
+  validatedWrite(model: string, id: number, vals: Record<string, unknown>, authorId = 1, logChatter = true): { record: Rec; warnings: string[] } {
+    const existing = this.byId(model, id);
+    if (!existing) throw new Error(`${model}#${id} not found`);
+    const { cleaned, fieldErrors } = sanitizeRecordValues(model, vals, existing, { strictFormat: true });
+    if (Object.keys(fieldErrors).length > 0) {
+      throw new ValidationError(fieldErrors);
+    }
+    const merged = { ...existing, ...cleaned, id };
+    const { warnings } = validateRecordIntegrity(this, model, merged, cleaned, 'write', existing);
+    const record = this.write(model, id, cleaned, authorId, logChatter);
+    if (model === 'op.attendance.line' && record.attendance_id) {
+      const shId = Number(record.attendance_id);
+      const sh = this.byId('op.attendance.sheet', shId);
+      if (sh) {
+        const lines = this.all('op.attendance.line').filter((l) => Number(l.attendance_id) === shId);
+        const totalPresent = lines.filter((l) => Boolean(l.present)).length;
+        const totalAbsent = lines.filter((l) => Boolean(l.absent)).length;
+        const excusedCount = lines.filter((l) => Boolean(l.excused)).length;
+        const lateCount = lines.filter((l) => Boolean(l.late)).length;
+        const total = lines.length;
+        const pct = total > 0 ? Math.round(((totalPresent + lateCount) / total) * 100) : 100;
+        this.write('op.attendance.sheet', shId, {
+          total_present: totalPresent,
+          total_absent: totalAbsent,
+          excused_count: excusedCount,
+          late_count: lateCount,
+          attendance_percentage: pct,
+        }, authorId, false);
+      }
+    }
+    return { record, warnings };
+  }
+
+  /** Referential-integrity & locked-state guarded unlink for user-facing RPC / REST endpoints. */
+  validatedUnlink(model: string, id: number): boolean {
+    const rec = this.byId(model, id);
+    if (!rec) return false;
+    validateRecordUnlink(this, model, rec);
+    return this.unlink(model, id);
   }
 
   write(model: string, id: number, vals: Record<string, unknown>, authorId = 1, logChatter = true): Rec {
     const rec = this.byId(model, id);
     if (!rec) throw new Error(`${model}#${id} not found`);
     const def = MODEL_MAP[model];
+    const { cleaned } = sanitizeRecordValues(model, vals, rec, { strictFormat: false });
+    const vaulted = extractAndVaultSecrets(model, id, cleaned);
     const diffs: string[] = [];
-    for (const [k, v] of Object.entries(vals)) {
+    for (const [k, v] of Object.entries(vaulted)) {
       if (k === 'id' || k === 'display_name' || k === '_smart_counts' || k.endsWith('__label') || k.endsWith('__labels')) continue;
+      if (MODEL_SECRET_FIELDS[model]?.includes(k)) {
+        rec[k] = v;
+        diffs.push(`${def?.fields[k]?.string ?? k}: updated in encrypted vault`);
+        continue;
+      }
       if (model === 'res.users' && k === 'initial_password') {
         if (typeof v === 'string' && v.trim() !== '') {
           rec.password_hash = hashPassword(v.trim());
@@ -623,13 +1152,35 @@ export class Store {
     if (model === 'op.course.enrollment.line' && rec.enrollment_id) {
       this.recomputeEnrollmentProgress(Number(rec.enrollment_id));
     }
+    if (model === 'op.course.module' && rec.course_id) {
+      this.recomputeCourseTotals(Number(rec.course_id));
+    }
+    if (model === 'op.attendance.line') {
+      this.enforceExclusiveAttendanceStatus(rec, vals);
+    }
     if (model === 'op.exam.attendees' && rec.marks !== undefined) {
-      const m = Number(rec.marks);
-      rec.grade = m >= 90 ? '9' : m >= 80 ? '8' : m >= 70 ? '7' : m >= 60 ? '6' : m >= 50 ? '5' : m >= 40 ? '4' : m >= 30 ? '3' : m >= 20 ? '2' : m >= 10 ? '1' : 'U';
+      const exam = rec.exam_id ? this.byId('op.exam', Number(rec.exam_id)) : undefined;
+      const sess = exam?.session_id ? this.byId('op.exam.session', Number(exam.session_id)) : undefined;
+      const stu = rec.student_id ? this.byId('op.student', Number(rec.student_id)) : undefined;
+      rec.grade = this.resolveGradeForScore(Number(rec.marks), Number(exam?.course_id || sess?.course_id || stu?.course_id || 0) || undefined);
+    }
+    if (model === 'ir.sequence') {
+      rec.preview = computeSequencePreview(rec, this);
+    }
+    if ((model === 'op.student' && 'parent_ids' in vals) || (model === 'op.parent' && 'student_ids' in vals)) {
+      this.syncStudentParentLinks(model, rec);
+    }
+    if (model === 'op.library.card') {
+      this.syncLibraryCardLink(rec);
+    }
+    if (model === 'op.media.unit' && rec.media_id) {
+      this.recomputeMediaUnits(Number(rec.media_id));
     }
     if (logChatter && diffs.length > 0 && model !== 'ir.cron' && model !== 'queue.job') {
       this.logMessage(model, id, diffs.join(' | '), authorId, 'tracking');
     }
+    rec.write_uid = authorId;
+    rec.write_date = new Date().toISOString();
     this.save();
     return this.hydrate(model, rec);
   }
@@ -643,12 +1194,38 @@ export class Store {
     if (model === 'account.move.line' && removed?.move_id) {
       this.recomputeInvoiceTotals(Number(removed.move_id));
     }
+    if (model === 'op.course.module' && removed?.course_id) {
+      this.recomputeCourseTotals(Number(removed.course_id));
+    }
     if ((model === 'ir.model.access' || model === 'ir.rule') && removed?.role_id) {
       this.recomputeRoleCounts(Number(removed.role_id));
     }
     if (model === 'res.users.role') {
       this.state.tables['ir.model.access'] = this.all('ir.model.access').filter((l) => Number(l.role_id) !== Number(id));
       this.state.tables['ir.rule'] = this.all('ir.rule').filter((r) => Number(r.role_id) !== Number(id));
+    }
+    if (model === 'op.student') {
+      for (const par of this.all('op.parent')) {
+        if (Array.isArray(par.student_ids)) par.student_ids = par.student_ids.filter((sid: any) => Number(sid) !== Number(id));
+      }
+    }
+    if (model === 'op.parent') {
+      for (const stu of this.all('op.student')) {
+        if (Array.isArray(stu.parent_ids)) stu.parent_ids = stu.parent_ids.filter((pid: any) => Number(pid) !== Number(id));
+      }
+    }
+    if (model === 'op.library.card') {
+      if (removed?.student_id) {
+        const stu = this.byId('op.student', Number(removed.student_id));
+        if (stu && Number(stu.library_card_id) === Number(id)) stu.library_card_id = null;
+      }
+      if (removed?.faculty_id) {
+        const fac = this.byId('op.faculty', Number(removed.faculty_id));
+        if (fac && Number(fac.library_card_id) === Number(id)) fac.library_card_id = null;
+      }
+    }
+    if (model === 'op.media.unit' && removed?.media_id) {
+      this.recomputeMediaUnits(Number(removed.media_id));
     }
     this.save();
     return true;

@@ -60,3 +60,36 @@ export function formatMoney(val: unknown, currency = 'KES'): string {
   const safe = Number.isFinite(n) ? n : 0;
   return `${currency} ${safe.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+/**
+ * Normalizes any YouTube URL or embed iframe snippet into a clean privacy-enhanced embed URL
+ * (https://www.youtube-nocookie.com/embed/<videoId>).
+ * Returns null if not a recognized YouTube URL.
+ */
+export function getYouTubeEmbedUrl(url: unknown): string | null {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+
+  // If user pasted a full iframe tag snippet
+  const iframeMatch = trimmed.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  const candidate = iframeMatch ? iframeMatch[1] : trimmed;
+
+  const regExp = /^(?:https?:)?(?:\/\/)?(?:www\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i;
+  const match = candidate.match(regExp);
+  if (match && match[1]) {
+    return `https://www.youtube-nocookie.com/embed/${match[1]}`;
+  }
+
+  if (candidate.includes('youtube.com/embed/') || candidate.includes('youtube-nocookie.com/embed/')) {
+    const after = candidate.split('/embed/')[1] || '';
+    const id = after.split(/[?&#]/)[0];
+    if (id && id.length === 11) {
+      return `https://www.youtube-nocookie.com/embed/${id}`;
+    }
+    return candidate;
+  }
+
+  return null;
+}
+

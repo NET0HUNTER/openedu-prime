@@ -1,5 +1,11 @@
 import { store } from '../store.js';
 import { seedInstalledModules } from './modules.js';
+import {
+  buildAndVerifyBalancedMoveLines,
+  computeInalterableHash,
+  ensureChartOfAccounts,
+  findAccountByCodeOrType,
+} from '../accounting/gl.js';
 
 export function seedDefault(): void {
   store.reset('default');
@@ -61,7 +67,7 @@ export function seedDefault(): void {
   const reg = c('op.admission.register', { name: 'Certificate in Fine Arts', academic_years_id: ay.id, course_id: c2.id, academic_term_id: t1.id, start_date: '2026-11-18', end_date: '2026-12-18', fees: 2000, state: 'application', company_id: co.id });
   c('op.admission.fees.line', { register_id: reg.id, course_id: c2.id, fees: 2000, course_fees_product_id: 'Fine Arts Term Tuition Fee', registration_fees: false, register_product_id: 'Fine Arts Registration Fee', company_id: co.id });
   c('op.admission', { register_id: reg.id, title: 'Mr.', first_name: 'Joon H', last_name: 'Kim', name: 'Mr. Joon H Kim', email: 'joonkim@example.com', phone: '+1 555-0146', course_id: c2.id, batch_id: b1.id, fees: 2000, birth_date: '2004-03-10', state: 'draft', stage_id: stgDraft.id, company_id: co.id });
-  const invDef = c('account.move', { move_type: 'out_invoice', partner_id: partnerStu.id, student_id: stu.id, fee_category: 'tuition', invoice_date_due: '2026-12-01', line_description: 'Semester 1 Tuition Fee — BCA-CC-Semester-1', amount_total: 2000, amount_residual: 400, state: 'posted', payment_state: 'partial', company_id: co.id });
+  const invDef = c('account.move', { name: 'INV/2026/0001', move_type: 'out_invoice', partner_id: partnerStu.id, student_id: stu.id, fee_category: 'tuition', invoice_date: '2026-11-01', date: '2026-11-01', invoice_date_due: '2026-12-01', line_description: 'Semester 1 Tuition Fee — BCA-CC-Semester-1', amount_total: 2000, amount_residual: 400, state: 'posted', payment_state: 'partial', company_id: co.id });
   c('account.move.line', { move_id: invDef.id, name: 'Semester 1 Tuition Fee — BCA-CC-Semester-1', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 2000, price_subtotal: 2000, company_id: co.id });
   c('op.session', { name: 'William D Mitchell: Programming C', faculty_id: fac.id, course_id: c1.id, batch_id: b1.id, subject_id: s1.id, state: 'confirm', company_id: co.id });
   c('ir.cron', { name: 'Queue Job Worker Heartbeat', method: 'queue_job.worker_heartbeat', cron: '*/1 * * * *', channel: 'root', model: 'queue.job', active: true });
@@ -71,7 +77,24 @@ export function seedDefault(): void {
   c('helpdesk.team', { name: 'Campus IT Desk', leader_id: uAdmin.id, alias_email: 'help@openeducat.com', company_id: co.id });
   c('account.journal', { name: 'Customer Invoices', code: 'INV', type: 'sale', default_account: '400000 Product Sales', company_id: co.id });
   c('account.journal', { name: 'Vendor Bills', code: 'BILL', type: 'purchase', default_account: '200100 Accounts Payable', company_id: co.id });
-  c('account.journal', { name: 'Bank', code: 'BNK1', type: 'bank', default_account: '101400 Bank', company_id: co.id });
+  const defBankJ = c('account.journal', { name: 'Bank', code: 'BNK1', type: 'bank', default_account: '101400 Bank', company_id: co.id });
+  c('account.journal', { name: 'General Journal', code: 'MISC', type: 'general', company_id: co.id });
+  ensureChartOfAccounts(store, co.id);
+  for (const j of store.all('account.journal')) {
+    if (j.type === 'bank') { j.default_account_id = findAccountByCodeOrType(store, '101400', 'asset_cash', co.id).id; j.suspense_account_id = findAccountByCodeOrType(store, '101900', 'asset_current', co.id).id; }
+    else if (j.type === 'sale') j.default_account_id = findAccountByCodeOrType(store, '400000', 'income', co.id).id;
+    else if (j.type === 'purchase') j.default_account_id = findAccountByCodeOrType(store, '200100', 'liability_payable', co.id).id;
+  }
+  for (const mv of store.all('account.move')) {
+    if (mv.state === 'posted') {
+      buildAndVerifyBalancedMoveLines(store, mv, 1);
+      mv.inalterable_hash = computeInalterableHash(store, mv);
+    }
+  }
+  c('res.currency', { name: 'USD', symbol: '$', rate: 1, active: true });
+  c('payment.provider', { name: 'Stripe Online Cards', code: 'stripe', driver: 'stripe', environment: 'simulate', journal_id: defBankJ.id, supported_currencies: 'USD,EUR,GBP', auto_reconcile: true, state: 'enabled', company_id: co.id });
+  c('account.bank.feed.config', { name: 'Universal CSV / OFX Bank Feed', journal_id: defBankJ.id, driver: 'manual_file', file_format: 'csv', auto_reconcile: true, active: true, company_id: co.id });
+  c('account.external.connector', { name: 'Xero / QuickBooks Hybrid Sync', company_id: co.id, platform: 'xero', sync_mode: 'disabled', environment: 'simulate', active: true });
   c('op.department', { name: 'Engineering', code: 'ENG', company_id: co.id });
   c('op.media.type', { name: 'Course Books', code: 'CB', company_id: co.id });
   seedInstalledModules(c);

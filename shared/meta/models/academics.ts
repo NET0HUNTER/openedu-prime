@@ -37,11 +37,20 @@ export const academicModels = [
         discount:float:Discount %; fees:money:Fees; due_date:date; fees_term_id:m2o(op.fees.terms);
         order_id:m2o(account.move):Order; fees_start_date:date;
         is_student:bool:Is Already Student=false; student_id:m2o(op.student):Student;
+        parent_id:m2o(op.parent):Existing Parent / Sibling Family;
+        parent_name:char:Parent / Guardian Name;
+        parent_relationship_id:m2o(op.parent.relationship):Relationship;
+        parent_phone:char:Parent / Guardian Phone;
+        parent_email:char:Parent / Guardian Email;
+        bill_to_parent:bool:Bill Tuition Invoice to Parent=true;
+        auto_create_parent_user:bool:Auto-Create Parent Portal Login=true;
         partner_id:m2o(res.partner); tag_ids:m2m(admission.tag):Tags; company_id:m2o(res.company);
         stage_id:m2o(admission.stage):Stage;
         gender:sel(m=Male|f=Female)=m; birth_date:date!;
         citizenship:sel(kenyan=Kenyan Citizen|non_kenyan=Non-Kenyan (Pupil's Pass Required))=kenyan;
         pupils_pass_no:char:Pupil's Pass No; pupils_pass_expiry:date:Pupil's Pass Expiry;
+        upi_no:char:NEMIS UPI; assessment_no:char:Assessment / Index No; cbc_pathway:char:Senior School Pathway;
+        boarding_status:sel(day=Day Scholar|boarder=Boarder):Boarding Status=day; house_id:m2o(op.house):House / Dormitory;
         leaving_cert_verified:bool:Leaving Certificate Verified;
         interview_date:datetime:Parent/Head Interview; assessment_score:float:Entrance Assessment %;
         family_income:money; family_business:char;
@@ -56,7 +65,7 @@ export const academicModels = [
     views: 'kanban,list,form,pivot,graph',
     panel: 'course_id',
     kanban: { title: 'name', sub: 'application_number,course_id', groupBy: 'stage_id' },
-    tabs: 'Admission Detail:register_id,application_number,application_date,admission_date,course_id,program_id,batch_id,fees_term_id,fees,discount,due_date,is_student,student_id,tag_ids,partner_id,company_id,fees_start_date|Educational Detail:prev_institute_id,prev_result,prev_course_id|Personal Detail:gender,birth_date,family_income,family_business,citizenship,pupils_pass_no,pupils_pass_expiry,leaving_cert_verified,interview_date,assessment_score,street,street2,city,state_id,zip,country_id|Extra Information:campaign_id,medium_id,source_id,referred_by,team_id,day_open,day_close',
+    tabs: 'Admission Detail:register_id,application_number,application_date,admission_date,course_id,program_id,batch_id,fees_term_id,fees,discount,due_date,is_student,student_id,tag_ids,partner_id,company_id,fees_start_date|Parent / Guardian:parent_id,parent_name,parent_relationship_id,parent_phone,parent_email,bill_to_parent,auto_create_parent_user|Educational Detail:prev_institute_id,prev_result,prev_course_id|Personal Detail:gender,birth_date,family_income,family_business,citizenship,pupils_pass_no,pupils_pass_expiry,upi_no,assessment_no,cbc_pathway,boarding_status,house_id,leaving_cert_verified,interview_date,assessment_score,street,street2,city,state_id,zip,country_id|Extra Information:campaign_id,medium_id,source_id,referred_by,team_id,day_open,day_close',
     portal: { partnerField: 'partner_id', studentField: 'student_id' },
   }),
   M('op.student.course.change.req', 'Course Change Request', {
@@ -64,6 +73,7 @@ export const academicModels = [
         to_course_id:m2o(op.course)!:Requested Course; approve_date:date; reason_to_change:text!:Reason;
         state:sel(draft=Draft|course_change_fees=Fees Payment|approve=Approve|cancel=Cancel|reject=Reject)=draft`,
     buttons: 'action_course_change_fees:Fees Payment:draft>course_change_fees; action_approve:!Approve:draft,course_change_fees>approve; action_reject:Reject:draft,course_change_fees>reject; action_cancel:Cancel:draft,course_change_fees>cancel',
+    portal: { studentField: 'student_id' },
   }),
   M('admission.stage', 'Admission Stage', {
     f: 'name:char!; sequence:integer=10; fold:bool:Folded in Kanban; state:char; view_boolean:bool=true; company_id:m2o(res.company)',
@@ -85,6 +95,8 @@ export const academicModels = [
         program_id:m2o(op.program):Program; blood_group:sel(A+=A+|A-=A-|B+=B+|B-=B-|O+=O+|O-=O-|AB+=AB+|AB-=AB-);
         nationality:m2o(res.country); language:char:Language=English (US); citizenship:sel(kenyan=Kenyan Citizen|non_kenyan=Non-Kenyan)=kenyan;
         pupils_pass_no:char:Pupil's Pass No; pupils_pass_expiry:date:Pupil's Pass Expiry;
+        upi_no:char:NEMIS UPI; assessment_no:char:Assessment / Index No; cbc_pathway:char:Senior School Pathway;
+        boarding_status:sel(day=Day Scholar|boarder=Boarder):Boarding Status=day; house_id:m2o(op.house):House / Dormitory;
         street:char; street2:char; city:char=Nairobi; state_id:char:State; zip:char; country_id:m2o(res.country);
         company_id:m2o(res.company); lang:char:Language=English (US); emergency_contact:char:Emergency Contact;
         alumni_boolean:bool:Is An Alumni?; visa_info:char:Visa Info; category_id:char:Category;
@@ -101,7 +113,7 @@ export const academicModels = [
     views: 'kanban,list,form',
     panel: 'course_id',
     kanban: { title: 'name', sub: 'gr_no,course_id' },
-    tabs: 'Other Information:gr_no,library_card_id,pin,barcode,course_id,batch_id,program_id,ied_support|Achievement:achievement_line_ids|Skills:activity_line_ids|Alumni Details:alumni_id,passing_year_id,current_position,current_job|Face Recognition:descriptor,image_detect|Compliance & Pass:nationality,citizenship,pupils_pass_no,pupils_pass_expiry,blood_group,emergency_contact|Parents & Contacts:parent_ids,partner_id,user_id,alumni_boolean',
+    tabs: 'Other Information:gr_no,library_card_id,pin,barcode,course_id,batch_id,program_id,ied_support,boarding_status,house_id|Achievement:achievement_line_ids|Skills:activity_line_ids|Alumni Details:alumni_id,passing_year_id,current_position,current_job|Face Recognition:descriptor,image_detect|Compliance & Pass:nationality,citizenship,pupils_pass_no,pupils_pass_expiry,upi_no,assessment_no,cbc_pathway,blood_group,emergency_contact|Parents & Contacts:parent_ids,partner_id,user_id,alumni_boolean',
     portal: { studentField: 'id' },
   }),
   M('op.student.course', 'Student Course Detail', {
@@ -131,6 +143,7 @@ export const academicModels = [
     buttons: 'state_open:!In Progress:draft>open; state_done:!Done:open>done; state_rejected:Cancel:draft,open>cancel; state_draft:Reset To Draft:open,cancel>draft; promote:!Promote Student:draft@',
     tabs: 'Activity:total_activity|Transcript:transcript|Achievement:total_achievement|Assignment:total_assignment|Attendance:total_attendance|Discipline:total_discipline|Marksheet:total_marksheet_line',
     views: 'list,form,pivot,graph',
+    portal: { studentField: 'student_id' },
   }),
   M('op.student.withdrawal', 'Student Withdrawal Request', {
     f: `name:char~!; sequence:char; student_id:m2o(op.student)!; course_id:m2o(op.course); batch_id:m2o(op.batch);
@@ -178,7 +191,7 @@ export const academicModels = [
         police_clearance_no:char:Good Conduct Cert No; police_clearance_expiry:date:Good Conduct Expiry;
         library_card_id:m2o(op.library.card); bio_data:html:Bio; user_id:m2o(res.users); company_id:m2o(res.company);
         course_count:integer=0; subject_count:integer=0; assignment_count:integer=0; session_count:integer=0`,
-    smart: 'Courses:op.course:faculty_id; Subjects:op.subject:#faculty_subject_ids; Assignment:op.assignment:faculty_id; Time Table:op.session:faculty_id; Sessions:op.session:faculty_id; Health:op.health:faculty_id; Media:op.media.movement:faculty_id',
+    smart: 'My Streams:op.batch:class_teacher_id; Courses:op.course:faculty_id; Subjects:op.subject:#faculty_subject_ids; Assignment:op.assignment:faculty_id; Time Table:op.session:faculty_id; Sessions:op.session:faculty_id; Health:op.health:faculty_id; Media:op.media.movement:faculty_id',
     buttons: 'create_faculty_user:Create Faculty User:*@',
     views: 'kanban,list,form',
     panel: 'main_department_id',
@@ -224,7 +237,6 @@ export const academicModels = [
         category_ids:m2m(op.course.category):Categories; category_id:m2o(op.course.category):Category; tag_ids:m2m(op.course.tag):Tags;
         short_desc:text; full_description:html; subject_ids:m2m(op.subject):Subjects;
         module_lines:o2m(op.course.module,course_id):Lessons;
-        lms_module_ids:o2m(op.course.module,course_id):Lessons;
         enrollment_line:o2m(op.course.enrollment,course_id):Enrollments;
         state:sel(draft=Draft|open=Confirm|closed=Closed)=open;
         color:integer=0; company_id:m2o(res.company)`,
@@ -237,11 +249,33 @@ export const academicModels = [
     kanban: { title: 'name', sub: 'code,program_id' },
   }),
   M('op.batch', 'Batch / Stream', {
-    f: `name:char!; code:char!; course_id:m2o(op.course)!; start_date:date!=today; end_date:date!;
-        max_students:integer=25; staff_count:integer:Staff Count=2; company_id:m2o(res.company)`,
-    smart: 'Students:op.student:batch_id; Sessions:op.session:batch_id',
+    f: `name:char!; code:char!; course_id:m2o(op.course)!; academic_year_id:m2o(op.academic.year):Academic Year;
+        class_teacher_id:m2o(op.faculty):Class Teacher; assistant_teacher_id:m2o(op.faculty):Assistant Class Teacher;
+        classroom_id:m2o(op.classroom):Homeroom; start_date:date!=today; end_date:date!;
+        max_students:integer=25; staff_count:integer:Staff Count=2;
+        stream_subject_ids:o2m(op.stream.subject,batch_id):Subjects & Teachers;
+        company_id:m2o(res.company)`,
+    buttons: 'action_open_today_roll_call:!Take Today\'s Roll Call:*@',
+    smart: 'Students:op.student:batch_id; Registers:op.attendance.register:batch_id; Sessions:op.session:batch_id',
+    tabs: 'Subjects & Teachers:stream_subject_ids',
+    list: 'name,code,course_id,class_teacher_id,max_students,company_id',
     views: 'kanban,list,form',
     panel: 'course_id',
+  }),
+  M('op.stream.subject', 'Stream Subject Allocation', {
+    f: `course_id:m2o(op.course)!; batch_id:m2o(op.batch)!:Stream / Batch; subject_id:m2o(op.subject)!;
+        faculty_id:m2o(op.faculty)!:Subject Teacher; academic_year_id:m2o(op.academic.year); company_id:m2o(res.company)`,
+    list: 'batch_id,subject_id,faculty_id,course_id,company_id',
+    panel: 'batch_id',
+    views: 'list,form',
+  }),
+  M('op.house', 'Boarding House / Dormitory', {
+    f: `name:char!; code:char!; gender_type:sel(mixed=Mixed|boys=Boys|girls=Girls)=mixed;
+        housemaster_id:m2o(op.faculty):Housemaster / Matron; capacity:integer=60;
+        active:bool=true; company_id:m2o(res.company)`,
+    smart: 'Boarders:op.student:house_id',
+    list: 'name,code,gender_type,housemaster_id,capacity,company_id',
+    views: 'kanban,list,form',
   }),
   M('op.section', 'Section', {
     f: 'name:char!; batch_ids:m2m(op.batch); course_ids:m2m(op.course); subject_id:m2o(op.subject); company_id:m2o(res.company)',
@@ -250,7 +284,8 @@ export const academicModels = [
   M('op.subject', 'Subject', {
     f: `name:char!; code:char!; type:sel(theory=Theory|practical=Practical|both=Theory & Practical)=theory;
         subject_type:sel(compulsory=Compulsory|elective=Elective)=compulsory;
-        exam_board:sel(CAIE=Cambridge (CAIE)|Edexcel=Pearson Edexcel|BTEC=Pearson BTEC|ASDAN=ASDAN|Internal=Internal / EYFS)=CAIE;
+        exam_board:sel(CAIE=Cambridge (CAIE)|Edexcel=Pearson Edexcel|BTEC=Pearson BTEC|ASDAN=ASDAN|KNEC_CBC=KNEC CBC / CBE|KNEC_KCSE=KNEC KCSE|Internal=Internal / EYFS)=CAIE;
+        board_id:m2o(op.board.affiliation):Board Affiliation;
         has_coursework:bool:Has Practical / Coursework; subject_credit:float:Credit / Hours=4;
         department_id:m2o(op.department); course_id:m2o(op.course); company_id:m2o(res.company)`,
     panel: 'exam_board',
@@ -390,19 +425,22 @@ export const academicModels = [
 
   // Module 10: LMS
   M('op.course.module', 'Course Module', {
-    f: `name:char!; course_id:m2o(op.course)!; sequence:integer=10; is_module:bool=false;
+    f: `name:char!; course_id:m2o(op.course)!:LMS Course; sequence:integer=10; is_module:bool:Chapter Heading=false;
         module_category:sel(infographic=Image|article=Article|document=Document|video=Video|audio=Audio|quiz=Quiz)=document;
         source_type:sel(local_file=Upload from Device|external=Retrieve from Google Drive)=local_file;
         video_type:sel(url=Url|upload=Upload)=url; audio_type:sel(url=Url|upload=Upload)=url;
-        video_url:char; audio_url:char; document_google_url:char; image_google_url:char;
-        document_name:char; document_binary_content:binary; image_binary_content:binary;
-        quiz_id:m2o(op.quiz); user_id:m2o(res.users); embed_code:text; completion_time:float=1.0;
+        video_url:char:YouTube / Video Link; audio_url:char:Audio Link; document_google_url:char:Document Link (Google Drive / Web); image_google_url:char:Image Link;
+        document_name:char; document_binary_content:binary:Upload Document (PDF); image_binary_content:binary:Upload Image;
+        quiz_id:m2o(op.quiz):Quiz; user_id:m2o(res.users); embed_code:text; completion_time:float=1.0;
+        body:html:Lesson Notes / Article;
+        pass_percentage:float:Pass Mark (%)=50;
         is_published:bool=true; website_published:bool=true; active:bool=true;
         question_ids:o2m(op.course.question,module_id):Questions;
         company_id:m2o(res.company)`,
     buttons: 'act_publish:Publish:draft@; act_unpublish:Unpublish:published@',
     views: 'list,form,kanban',
-    tabs: 'Document:module_category,source_type,video_type,video_url,audio_type,audio_url,document_name,document_binary_content,quiz_id,completion_time,embed_code|Questions:question_ids',
+    list: 'sequence,name,module_category,video_url,completion_time,is_published',
+    tabs: 'Content:module_category,video_url,document_binary_content,document_google_url,image_binary_content,image_google_url,audio_url,quiz_id,pass_percentage,completion_time,sequence,is_published,body',
   }),
 
   M('op.lms.module', 'LMS Course Content', {
@@ -423,6 +461,7 @@ export const academicModels = [
     buttons: 'action_start:Start:draft@; action_complete:Complete:in_progress@; action_reset:Reset:done@',
     views: 'list,form,graph,pivot,kanban',
     tabs: 'Module Content:enrollment_line',
+    portal: { userField: 'user_id' },
   }),
 
   M('op.course.enrollment.line', 'Course Enrollment Line', {
@@ -490,8 +529,22 @@ export const academicModels = [
   }),
 
   // Module 6: Class Attendances
+  M('op.attendance.slot', 'Roll-Call Slot', {
+    f: `name:char!; code:char!; start_time:char:Start Time (HH:MM)=07:45; late_after:char:Late After (HH:MM)=08:00;
+        applies_to:sel(homeroom=Homeroom / Stream|subject=Subject Lesson|boarding=Boarding / Dormitory)=homeroom;
+        sequence:integer=10; active:bool=true; company_id:m2o(res.company)`,
+    list: 'sequence,name,code,start_time,late_after,applies_to,active',
+    views: 'list,form',
+  }),
+  M('op.attendance.remark', 'Attendance Remark Preset', {
+    f: `name:char!; code:char; category:sel(general=General|absent=Absent|late=Late|excused=Excused)=general;
+        active:bool=true; company_id:m2o(res.company)`,
+    list: 'name,code,category,active',
+    views: 'list,form',
+  }),
   M('op.attendance.register', 'Attendance Register', {
-    f: `name:char!; code:char!; course_id:m2o(op.course)!; batch_id:m2o(op.batch); section_id:m2o(op.section);
+    f: `name:char!; code:char!; course_id:m2o(op.course)!; batch_id:m2o(op.batch):Stream / Batch; section_id:m2o(op.section);
+        class_teacher_id:m2o(op.faculty):Class Teacher; slot_id:m2o(op.attendance.slot):Roll-Call Slot; house_id:m2o(op.house):House / Dormitory;
         subject_id:m2o(op.subject); attendance_option:sel(generic=Generic|subject=Subject)=generic;
         auto_create:bool=true; auto_create_type:sel(daily=Daily|weekly=Weekly|monthly=Monthly)=daily;
         auto_create_if_session:bool; company_id:m2o(res.company); user_id:m2o(res.users);
@@ -500,14 +553,15 @@ export const academicModels = [
     views: 'kanban,list,form',
   }),
   M('op.attendance.sheet', 'Attendance Sheet', {
-    f: `name:char~!; register_id:m2o(op.attendance.register)!; course_id:m2o(op.course); batch_id:m2o(op.batch);
-        session_id:m2o(op.session); faculty_id:m2o(op.faculty); attendance_date:date!=today;
+    f: `name:char~!; register_id:m2o(op.attendance.register)!; course_id:m2o(op.course); batch_id:m2o(op.batch):Stream / Batch;
+        slot_id:m2o(op.attendance.slot):Roll-Call Slot; house_id:m2o(op.house):House / Dormitory;
+        session_id:m2o(op.session); faculty_id:m2o(op.faculty):Faculty / Class Teacher; attendance_date:date!=today;
         subject_id:m2o(op.subject); section_id:m2o(op.section); attendance_option:sel(generic=Generic|subject=Subject)=generic;
         company_id:m2o(res.company); attendance_percentage:float=100;
         total_present:integer=0; total_absent:integer=0; excused_count:integer=0; late_count:integer=0;
         state:sel(draft=Draft|start=Attendance Start|done=Attendance Taken|cancel=Cancelled)=draft;
         attendance_line:o2m(op.attendance.line,attendance_id):Student Lines; active:bool=true`,
-    buttons: 'enable_kiosk:Enable Kiosk:draft@; attendance_start:Attendance Start:draft>start; attendance_done:!Attendance Taken:start@; take_attendance:!Attendance Taken:start@; attendance_cancel:Cancel:draft,start>cancel; attendance_draft:Draft:done,cancel>draft',
+    buttons: 'action_load_roster:Load Stream Roster:draft,start@; action_mark_all_present:Mark All Present:draft,start@; enable_kiosk:Enable Kiosk:draft@; attendance_start:Attendance Start:draft>start; attendance_done:!Attendance Taken:start@; attendance_cancel:Cancel:draft,start>cancel; attendance_draft:Draft:done,cancel>draft',
     smart: 'Present:op.attendance.line:attendance_id+present; Absent:op.attendance.line:attendance_id+absent; Absent Excused:op.attendance.line:attendance_id+excused; Late:op.attendance.line:attendance_id+late',
     tabs: 'Students:attendance_line',
     views: 'list,kanban,form,pivot,graph',

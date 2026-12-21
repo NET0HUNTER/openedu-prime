@@ -21,7 +21,10 @@ export interface SubMenuItem {
     | 'library_barcode_view'
     | 'website_preview'
     | 'portal_redirect'
-    | 'settings_panel';
+    | 'settings_panel'
+    | 'accounting_reports'
+    | 'bank_reconciliation'
+    | 'accounting_sync_hub';
   domain?: Record<string, unknown>;
   defaultView?: 'kanban' | 'list' | 'form' | 'calendar' | 'pivot' | 'graph';
   group?: string;
@@ -44,7 +47,7 @@ export interface AppDef {
 export const APPS: AppDef[] = [
   {
     id: 'admissions', index: 1, label: 'Admissions', xmlid: 'openeducat_admission.menu_op_admission_root',
-    icon: 'FileUser', color: '#E11D48', category: 'education', roles: ['admin', 'faculty', 'backoffice'],
+    icon: 'FileUser', color: '#E11D48', category: 'education', roles: ['admin', 'backoffice'],
     defaultModel: 'op.admission.register',
     menus: [
       { label: 'Admission Registers', model: 'op.admission.register', group: 'Admissions' },
@@ -93,6 +96,7 @@ export const APPS: AppDef[] = [
       { label: 'Programs', model: 'op.program', defaultView: 'kanban', group: 'General' },
       { label: 'Courses', model: 'op.course', defaultView: 'list', group: 'General' },
       { label: 'Batches', model: 'op.batch', defaultView: 'list', group: 'General' },
+      { label: 'Stream Subject Allocation', model: 'op.stream.subject', group: 'General' },
       { label: 'Fees Plans', model: 'op.fees.plan', group: 'General' },
       { label: 'Fees Plan Lines', model: 'op.fees.plan.line', group: 'General' },
       { label: 'Health & Infirmary', model: 'op.health', group: 'General' },
@@ -137,7 +141,7 @@ export const APPS: AppDef[] = [
       { label: 'Course Profile Report', model: 'op.course', defaultView: 'pivot', group: 'Reporting' },
       { label: 'Quiz Participation Report', model: 'op.quiz', defaultView: 'list', group: 'Reporting' },
       { label: 'Quiz Statistics', model: 'op.quiz.result', defaultView: 'graph', group: 'Reporting' },
-      { label: 'Forum Participation', model: 'op.course', defaultView: 'graph', group: 'Reporting' },
+      { label: 'Forum Participation', model: 'op.course.announcement', defaultView: 'list', group: 'Reporting' },
       { label: 'Tags', model: 'op.course.tag', group: 'Configuration' },
       { label: 'Category', model: 'op.course.category', group: 'Configuration' },
       { label: 'LMS Course Generator', action: 'lms_course_generator', group: 'AI Generator' },
@@ -169,6 +173,8 @@ export const APPS: AppDef[] = [
       { label: 'Attendance Line Analysis', model: 'op.attendance.line', defaultView: 'graph', group: 'Reporting' },
       { label: 'Settings', action: 'settings_panel', group: 'Configuration' },
       { label: 'Attendance Types', model: 'op.attendance.type', group: 'Configuration' },
+      { label: 'Roll-Call Slots', model: 'op.attendance.slot', group: 'Configuration' },
+      { label: 'Remark Presets', model: 'op.attendance.remark', group: 'Configuration' },
     ],
   },
   {
@@ -289,13 +295,14 @@ export const APPS: AppDef[] = [
     menus: [
       { label: 'Facility', model: 'op.campus.facility', group: 'Facilities' },
       { label: 'Facility Allocations', model: 'op.facility.allocation', group: 'Facilities' },
+      { label: 'Boarding Houses', model: 'op.house', group: 'Facilities' },
       { label: 'Settings', action: 'settings_panel', group: 'Configuration' },
       { label: 'Facility Type', model: 'op.facility.type', group: 'Configuration' },
     ],
   },
   {
     id: 'transportation', index: 15, label: 'Transportation', xmlid: 'openeducat_transportation_enterprise.menu_op_transportations_main',
-    icon: 'Bus', color: '#D97706', category: 'campus', roles: ['admin', 'faculty'],
+    icon: 'Bus', color: '#D97706', category: 'campus', roles: ['admin', 'faculty', 'backoffice'],
     defaultModel: 'op.route.register',
     menus: [
       { label: 'Route Register', model: 'op.route.register', defaultView: 'kanban', group: 'Route Register' },
@@ -311,7 +318,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'library', index: 16, label: 'Library', xmlid: 'openeducat_library.menu_op_library_root',
-    icon: 'Library', color: '#2563EB', category: 'campus', roles: ['admin', 'faculty'],
+    icon: 'Library', color: '#2563EB', category: 'campus', roles: ['admin', 'faculty', 'backoffice'],
     defaultModel: 'op.media.type',
     menus: [
       { label: 'Dashboard', model: 'op.media.type', defaultView: 'kanban', group: 'Dashboard' },
@@ -338,7 +345,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'digital_library', index: 17, label: 'Digital Library', xmlid: 'openeducat_digital_library.menu_op_digital_library_main_root',
-    icon: 'BookOpen', color: '#059669', category: 'campus', roles: ['admin', 'faculty'],
+    icon: 'BookOpen', color: '#059669', category: 'campus', roles: ['admin', 'faculty', 'backoffice'],
     defaultModel: 'op.digital.library.material',
     menus: [
       { label: 'Category', model: 'op.digital.library.category', group: 'Digital Library' },
@@ -392,7 +399,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'fleet', index: 21, label: 'Fleet', xmlid: 'fleet.menu_root',
-    icon: 'Truck', color: '#9333EA', category: 'campus', roles: ['admin', 'faculty'],
+    icon: 'Truck', color: '#9333EA', category: 'campus', roles: ['admin', 'faculty', 'backoffice'],
     defaultModel: 'fleet.vehicle',
     menus: [
       { label: 'Fleet', model: 'fleet.vehicle', group: 'Fleet' },
@@ -452,6 +459,9 @@ export const APPS: AppDef[] = [
     menus: [
       { label: 'Employees', model: 'hr.employee', group: 'Employees' },
       { label: 'Departments', model: 'hr.department', group: 'Departments' },
+      { label: 'My Payslips', model: 'hr.payslip', group: 'Payroll' },
+      { label: 'All Payslips', model: 'hr.payslip', group: 'Payroll' },
+      { label: 'Payroll Salary Rules', model: 'hr.salary.rule', group: 'Payroll' },
       { label: 'Certifications', model: 'hr.employee.skill', group: 'Learning' },
       { label: 'Training Attendances', model: 'hr.resume.line', group: 'Learning' },
       { label: 'Onsite', model: 'event.event', group: 'Learning' },
@@ -550,7 +560,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'accounting', index: 30, label: 'Accounting', xmlid: 'account.menu_finance',
-    icon: 'Landmark', color: '#0284C7', category: 'finance', roles: ['admin'],
+    icon: 'Landmark', color: '#0284C7', category: 'finance', roles: ['admin', 'backoffice'],
     defaultModel: 'account.journal',
     menus: [
       { label: 'Dashboard', model: 'account.journal', defaultView: 'kanban', group: 'Dashboard' },
@@ -571,7 +581,10 @@ export const APPS: AppDef[] = [
       { label: 'Vendors', model: 'res.partner', group: 'Vendors' },
       // Accounting
       { label: 'Journal Entries', model: 'account.move', group: 'Accounting' },
-      { label: 'Reconcile', model: 'account.move.line', group: 'Accounting' },
+      { label: 'Bank Reconciliation', action: 'bank_reconciliation', group: 'Accounting' },
+      { label: 'Bank Statements', model: 'account.bank.statement', group: 'Accounting' },
+      { label: 'Reconcile Items', model: 'account.move.line', group: 'Accounting' },
+      { label: 'Budgets', model: 'account.budget', group: 'Accounting' },
       { label: 'Lock Dates…', model: 'account.change.lock.date', group: 'Accounting' },
       { label: 'Assets', model: 'account.asset.asset', group: 'Accounting' },
       { label: 'Generate Assets Entries', model: 'asset.depreciation.confirmation.wizard', group: 'Accounting' },
@@ -579,26 +592,38 @@ export const APPS: AppDef[] = [
       { label: 'Request Assets', model: 'account.asset.request', group: 'Assets' },
       { label: 'Request Reasons', model: 'asset.request.reason', group: 'Assets' },
       // Review
-      { label: 'Journal Items', model: 'account.move.line', defaultView: 'pivot', group: 'Review' },
+      { label: 'Journal Items', model: 'account.move.line', defaultView: 'list', group: 'Review' },
+      { label: 'Reconciliations', model: 'account.partial.reconcile', group: 'Review' },
       { label: 'Audit Trail', model: 'mail.message', group: 'Review' },
       // Reporting
-      { label: '1099 Report…', model: 'l10n_us_1099.wizard', group: 'Reporting' },
+      { label: 'Financial Statements & Fee Ledgers', action: 'accounting_reports', group: 'Reporting' },
       { label: 'Invoice Analysis', model: 'account.invoice.report', defaultView: 'graph', group: 'Reporting' },
       { label: 'Analytic Report', model: 'account.analytic.line', group: 'Reporting' },
       { label: 'Assets Report', model: 'asset.asset.report', defaultView: 'graph', group: 'Reporting' },
+      // Hybrid Sync & Integrations
+      { label: 'Hybrid Accounting Sync Hub', action: 'accounting_sync_hub', group: 'Integrations' },
+      { label: 'External Connectors', model: 'account.external.connector', group: 'Integrations' },
+      { label: 'Sync Logs', model: 'account.sync.log', group: 'Integrations' },
+      { label: 'E-Invoicing / Fiscalization', model: 'account.einvoice.config', group: 'Integrations' },
       // Configuration
       { label: 'Settings', action: 'settings_panel', group: 'Configuration' },
-      { label: 'Asset Types', model: 'account.asset.category', group: 'Configuration' },
       { label: 'Chart of Accounts', model: 'account.account', group: 'Configuration' },
-      { label: 'Taxes', model: 'account.tax', group: 'Configuration' },
       { label: 'Journals', model: 'account.journal', group: 'Configuration' },
-      { label: 'Currencies', model: 'res.currency', group: 'Configuration' },
+      { label: 'Banks', model: 'res.bank', group: 'Configuration' },
+      { label: 'Bank Accounts', model: 'res.partner.bank', group: 'Configuration' },
+      { label: 'Bank Feed Profiles', model: 'account.bank.feed.config', group: 'Configuration' },
+      { label: 'Reconciliation Rules', model: 'account.reconcile.model', group: 'Configuration' },
+      { label: 'Taxes', model: 'account.tax', group: 'Configuration' },
+      { label: 'Currencies & FX Rates', model: 'res.currency', group: 'Configuration' },
       { label: 'Fiscal Positions', model: 'account.fiscal.position', group: 'Configuration' },
+      { label: 'Asset Types', model: 'account.asset.category', group: 'Configuration' },
       { label: 'Multi-Ledger', model: 'account.journal.group', group: 'Configuration' },
       { label: 'Payment Terms', model: 'account.payment.term', group: 'Configuration' },
-      { label: 'Product Categories', model: 'product.category', group: 'Configuration' },
       { label: 'Payment Providers', model: 'payment.provider', group: 'Configuration' },
       { label: 'Payment Methods', model: 'payment.method', group: 'Configuration' },
+      { label: 'Payroll Batch Runs', model: 'hr.payslip.run', group: 'Configuration' },
+      { label: 'Payroll Salary Rules', model: 'hr.salary.rule', group: 'Configuration' },
+      { label: 'Product Categories', model: 'product.category', group: 'Configuration' },
       { label: 'Sync Errors', model: 'exchange.rate.sync.error', group: 'Configuration' },
     ],
   },
@@ -905,7 +930,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'apps', index: 50, label: 'Apps', xmlid: 'base.menu_management',
-    icon: 'LayoutGrid', color: '#0D9488', category: 'system', roles: ['admin', 'backoffice'],
+    icon: 'LayoutGrid', color: '#0D9488', category: 'system', roles: ['admin'],
     defaultModel: 'ir.module.module',
     menus: [
       { label: 'Main Apps', model: 'ir.module.module', defaultView: 'kanban', group: 'Apps' },
@@ -915,7 +940,7 @@ export const APPS: AppDef[] = [
   },
   {
     id: 'settings', index: 51, label: 'Settings', xmlid: 'base.menu_administration',
-    icon: 'Settings', color: '#EA580C', category: 'system', roles: ['admin', 'backoffice'],
+    icon: 'Settings', color: '#EA580C', category: 'system', roles: ['admin'],
     defaultAction: 'settings_panel',
     menus: [
       { label: 'General Settings', action: 'settings_panel', group: 'General Settings' },
@@ -930,6 +955,7 @@ export const APPS: AppDef[] = [
       { label: 'Payment Transactions', model: 'payment.transaction', group: 'Technical' },
       { label: 'Outgoing Emails / Messages', model: 'comm.outbox', group: 'Technical' },
       { label: 'Scheduled Intervals (ir.cron)', model: 'ir.cron', group: 'Technical' },
+      { label: 'Sequences & Code Formats', model: 'ir.sequence', group: 'Technical' },
     ],
   },
   {

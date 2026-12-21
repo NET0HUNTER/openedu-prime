@@ -87,6 +87,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
   const [favorites, setFavorites] = useState<{ label: string; search: string; groupBy?: string }[]>([]);
 
   const { user } = useErp();
+  const isPortalUser = user?.role === 'student' || user?.role === 'parent';
   const canCreate = checkModelAccess(modelDef.name, (user?.role || 'admin') as any, 'create').allowed;
   const isForm = view === 'form';
   const reports = getReportsForModel(modelDef.name);
@@ -179,12 +180,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     </div>
                   )}
 
-                  <button
-                    onClick={() => { setShowActions(false); setShowExportDialog(true); }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                  >
-                    <Download size={13} /> Export Data
-                  </button>
+                  {!isPortalUser && (
+                    <button
+                      onClick={() => { setShowActions(false); setShowExportDialog(true); }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
+                    >
+                      <Download size={13} /> Export Data
+                    </button>
+                  )}
                   {onDuplicate && (
                     <button
                       onClick={() => { setShowActions(false); onDuplicate(); }}
@@ -251,12 +254,14 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
                     </div>
                   )}
 
-                  <button
-                    onClick={() => { setShowActions(false); setShowExportDialog(true); }}
-                    className="w-full text-left px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                  >
-                    <Download size={13} /> Export Data
-                  </button>
+                  {!isPortalUser && (
+                    <button
+                      onClick={() => { setShowActions(false); setShowExportDialog(true); }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-slate-50 flex items-center gap-2 text-slate-700"
+                    >
+                      <Download size={13} /> Export Data
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -614,7 +619,7 @@ export const ControlPanel: React.FC<ControlPanelProps> = ({
 
         {!isForm && (
           <div className="flex items-center rounded border border-[#dee2e6] overflow-hidden bg-white">
-            {VIEW_ICONS.filter((vi) => modelDef.views.includes(vi.type)).map((vi) => {
+            {VIEW_ICONS.filter((vi) => modelDef.views.includes(vi.type) && (!isPortalUser || vi.type === 'list' || vi.type === 'kanban')).map((vi) => {
               const Icon = vi.icon;
               const active = view === vi.type;
               return (

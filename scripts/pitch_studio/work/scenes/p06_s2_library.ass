@@ -1,0 +1,16 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,35,&H00FFFFFF,&H0000D7FF,&H142E1507,&H00000000,-1,0,0,0,100,100,0,0,3,10,0,2,140,140,26,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.45,0:00:03.74,Default,,0,0,0,,Your school librarian gets full barcode issue-and-return workflows
+Dialogue: 0,0:00:03.74,0:00:05.96,Default,,0,0,0,,for every textbook and revision guide,
+Dialogue: 0,0:00:05.96,0:00:09.28,Default,,0,0,0,,complete with library cards and automatic overdue tracking.

@@ -3,7 +3,7 @@ import {
   Building2, GraduationCap, Landmark, ShieldAlert, Clock, Send, Bot,
   CheckCircle2, Download, CalendarClock, ScanLine, RefreshCw, Users, Globe, ExternalLink,
   Upload, X, Trash2, FileText, Share2, Star, Bookmark, ChevronsLeft, ChevronsRight,
-  Eye, EyeOff, Mail,
+  Eye, EyeOff, Mail, AlertTriangle, Printer, ClipboardCheck, UserCheck, ArrowLeft, BookOpen, Award,
 } from 'lucide-react';
 import { apiFetch, callKw } from '../../lib/api';
 import { useErp } from '../../context/ErpContext';
@@ -159,6 +159,64 @@ export const KpiDashboardView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Chronic Absenteeism Early-Warning Radar */}
+      {data.attendanceRadar && (
+        <div className="bg-white rounded-[4px] border border-[#dee2e6] overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#f8f9fa] border-b border-[#dee2e6] flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold text-xs text-slate-700">
+              <AlertTriangle size={14} className="text-amber-600" />
+              <span>Chronic Absenteeism Early-Warning Radar</span>
+              <span className="text-[11px] font-normal text-slate-500">
+                (Threshold: &lt;{data.attendanceRadar.minPct}% term attendance or &ge;{data.attendanceRadar.maxConsec} consecutive absences)
+              </span>
+            </div>
+            <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+              data.attendanceRadar.flaggedCount > 0
+                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}>
+              {data.attendanceRadar.flaggedCount > 0 ? `${data.attendanceRadar.flaggedCount} Learner(s) Flagged` : 'All Learners Within Threshold'}
+            </span>
+          </div>
+          {data.attendanceRadar.flagged?.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-200 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2">Adm / GR No</th>
+                    <th className="px-4 py-2">Learner</th>
+                    <th className="px-4 py-2">Stream</th>
+                    <th className="px-4 py-2 text-right">Attendance %</th>
+                    <th className="px-4 py-2 text-right">Consecutive Absences</th>
+                    <th className="px-4 py-2">Alert Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {data.attendanceRadar.flagged.map((f: any) => (
+                    <tr
+                      key={f.student_id}
+                      onClick={() => openModel('op.student', { recordId: f.student_id, view: 'form' })}
+                      className="hover:bg-slate-50 cursor-pointer"
+                    >
+                      <td className="px-4 py-2 font-mono text-slate-600">{f.gr_no || '—'}</td>
+                      <td className="px-4 py-2 font-semibold text-[var(--oe-brand-primary)]">{f.student_name}</td>
+                      <td className="px-4 py-2 text-slate-600">{f.batch_name || '—'}</td>
+                      <td className="px-4 py-2 text-right font-mono font-semibold text-rose-700">{f.attendance_pct}%</td>
+                      <td className="px-4 py-2 text-right font-mono">{f.consecutive_absences}</td>
+                      <td className="px-4 py-2 text-amber-800">{f.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="px-4 py-3 text-xs text-slate-500">
+              No learners currently breach the configured absenteeism alert thresholds.
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -266,8 +324,13 @@ export const AttendanceKioskView: React.FC = () => {
     e.preventDefault();
     try {
       const res = await apiFetch('/api/v1/attendance/kiosk-checkin', { method: 'POST', body: JSON.stringify({ pin }) });
-      setLastCheckin(res.student);
-      showToast(`Checked in: ${res.student.display_name}`);
+      setLastCheckin({
+        student: res.student,
+        sheet: res.sheet,
+        status: res.status || 'present',
+        cutoff: res.cutoff || '08:00',
+      });
+      showToast(`Checked in (${res.status === 'late' ? 'Late' : 'Present'}): ${res.student.display_name}`);
     } catch (err: any) {
       showToast(err.message, 'error');
     }
@@ -275,8 +338,8 @@ export const AttendanceKioskView: React.FC = () => {
 
   return (
     <div className="p-8 max-w-md mx-auto">
-      <form onSubmit={checkIn} className="bg-white rounded-2xl border border-slate-200 shadow-lg p-6 text-center space-y-4">
-        <div className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center text-white bg-[var(--oe-brand-primary)]">
+      <form onSubmit={checkIn} className="bg-white rounded-[4px] border border-[#dee2e6] shadow-sm p-6 text-center space-y-4">
+        <div className="w-14 h-14 rounded-[4px] mx-auto flex items-center justify-center text-white bg-[var(--oe-brand-primary)]">
           <ScanLine size={28} />
         </div>
         <h2 className="text-lg font-bold text-slate-900">Student Attendance Kiosk</h2>
@@ -284,14 +347,29 @@ export const AttendanceKioskView: React.FC = () => {
         <input
           value={pin}
           onChange={(e) => setPin(e.target.value)}
-          className="w-full text-center text-lg font-mono tracking-widest py-2.5 border border-slate-300 rounded-lg"
+          className="w-full text-center text-lg font-mono tracking-widest py-2.5 border border-slate-300 rounded-[4px]"
         />
-        <button type="submit" className="w-full py-2.5 rounded-lg text-white font-semibold text-sm bg-[var(--oe-brand-primary)]">
+        <button type="submit" className="w-full py-2.5 rounded-[4px] text-white font-semibold text-sm bg-[var(--oe-brand-primary)] hover:bg-[var(--oe-brand-primary-dark)]">
           Check In Now
         </button>
         {lastCheckin && (
-          <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-center gap-2">
-            <CheckCircle2 size={16} /> Checked in: <strong>{lastCheckin.display_name}</strong> ({lastCheckin.gr_no})
+          <div className={`p-3 rounded-[4px] border text-xs space-y-1 text-left ${
+            lastCheckin.status === 'late'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}>
+            <div className="flex items-center gap-2 font-semibold">
+              <CheckCircle2 size={15} />
+              <span>{lastCheckin.student?.display_name} ({lastCheckin.student?.gr_no})</span>
+              <span className={`ml-auto px-2 py-0.5 rounded text-[11px] uppercase font-bold ${
+                lastCheckin.status === 'late' ? 'bg-amber-200 text-amber-900' : 'bg-emerald-200 text-emerald-900'
+              }`}>
+                {lastCheckin.status === 'late' ? 'Late' : 'Present'}
+              </span>
+            </div>
+            <div className="text-[11px] opacity-85">
+              Sheet: <strong>{lastCheckin.sheet?.name || 'Daily Register'}</strong> · Cut-off: {lastCheckin.cutoff}
+            </div>
           </div>
         )}
       </form>
@@ -1612,32 +1690,432 @@ export const StudentMigrationWizardView: React.FC = () => {
 };
 
 export const AttendanceCheckinWizardView: React.FC = () => {
-  const { openModel } = useErp();
-  const [sheets, setSheets] = useState<any[]>([]);
+  const { openModel, navigate, showToast, selectedCompanyIds } = useErp();
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [slotId, setSlotId] = useState<string>('');
+  const [scope, setScope] = useState<'my' | 'all'>('my');
+  const [board, setBoard] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [activeSheet, setActiveSheet] = useState<any>(null);
+  const [activeLines, setActiveLines] = useState<any[]>([]);
+  const [activeStreamName, setActiveStreamName] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+
+  const loadBoard = async (d = date, sId = slotId) => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams({ date: d });
+      if (sId) qs.set('slot_id', sId);
+      const data = await apiFetch(`/api/v1/attendance/roll-call-board?${qs.toString()}`);
+      setBoard(data);
+      if (!sId && data.slots?.length > 0) {
+        setSlotId(String(data.slots[0].id));
+      }
+      if (data.myStreams?.length === 0) {
+        setScope('all');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Failed to load roll-call board', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    callKw('op.attendance.sheet', 'search_read', {}).then((r) => setSheets(r.records ?? []));
-  }, []);
+    loadBoard(date, slotId);
+  }, [date, slotId, selectedCompanyIds]);
+
+  const openStreamRollCall = async (stream: any) => {
+    setBusy(true);
+    try {
+      const res = await apiFetch('/api/v1/attendance/roll-call-open', {
+        method: 'POST',
+        body: JSON.stringify({
+          batch_id: stream.id,
+          date,
+          slot_id: slotId ? Number(slotId) : undefined,
+        }),
+      });
+      setActiveSheet(res.sheet);
+      setActiveLines(res.lines ?? []);
+      setActiveStreamName(stream.name || stream.display_name || `Stream #${stream.id}`);
+      if (res.message) showToast(res.message);
+    } catch (err: any) {
+      showToast(err.message || 'Unable to open roll-call sheet', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refreshActiveSheet = async (sheetId: number) => {
+    const read = await callKw('op.attendance.sheet', 'web_read', { id: sheetId });
+    if (read?.record) {
+      setActiveSheet(read.record);
+      const rawLines = Array.isArray(read.record.attendance_line) ? read.record.attendance_line : [];
+      setActiveLines((prev) => {
+        const metaByStu = new Map(prev.map((l) => [l.student_id, { gr: l.student_gr_no, gender: l.student_gender }]));
+        return rawLines.map((l: any) => ({
+          ...l,
+          student_gr_no: l.student_gr_no || metaByStu.get(l.student_id)?.gr || '',
+          student_gender: l.student_gender || metaByStu.get(l.student_id)?.gender || '',
+        }));
+      });
+    }
+  };
+
+  const setLineStatus = async (lineId: number, status: 'present' | 'late' | 'excused' | 'absent') => {
+    const flags = {
+      present: status === 'present',
+      late: status === 'late',
+      excused: status === 'excused',
+      absent: status === 'absent',
+    };
+    setActiveLines((prev) => prev.map((l) => (l.id === lineId ? { ...l, ...flags } : l)));
+    try {
+      await callKw('op.attendance.line', 'write', { id: lineId, vals: flags });
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update status', 'error');
+      if (activeSheet?.id) await refreshActiveSheet(activeSheet.id);
+    }
+  };
+
+  const setLineRemark = async (lineId: number, remark: string) => {
+    setActiveLines((prev) => prev.map((l) => (l.id === lineId ? { ...l, remark } : l)));
+    try {
+      await callKw('op.attendance.line', 'write', { id: lineId, vals: { remark } });
+    } catch (err: any) {
+      showToast(err.message || 'Failed to update remark', 'error');
+    }
+  };
+
+  const runSheetAction = async (method: 'action_load_roster' | 'action_mark_all_present' | 'attendance_done') => {
+    if (!activeSheet?.id) return;
+    setBusy(true);
+    try {
+      const res = await callKw('op.attendance.sheet', method, { id: activeSheet.id });
+      if (res?.message) showToast(res.message);
+      await refreshActiveSheet(activeSheet.id);
+      await loadBoard(date, slotId);
+    } catch (err: any) {
+      showToast(err.message || 'Action failed', 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const visibleStreams: any[] = scope === 'my' && board?.myStreams?.length > 0
+    ? board.myStreams
+    : (board?.streams ?? []);
+
+  const sheetStats = {
+    present: activeLines.filter((l) => l.present).length,
+    late: activeLines.filter((l) => l.late).length,
+    excused: activeLines.filter((l) => l.excused).length,
+    absent: activeLines.filter((l) => l.absent).length,
+  };
+
   return (
-    <div className="p-6 max-w-2xl mx-auto space-y-4 text-xs">
-      <div className="bg-white rounded-xl border border-slate-200 p-5">
-        <h2 className="text-base font-bold text-slate-900">Select Attendance Sheet for Check-In</h2>
-        <p className="text-slate-500 mt-1">Choose a class sheet to open rapid roll call or face/badge check-in</p>
-        <div className="mt-4 space-y-2">
-          {sheets.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => openModel('op.attendance.sheet', { recordId: s.id, view: 'form' })}
-              className="w-full text-left p-3 rounded-lg border border-slate-200 hover:border-[var(--oe-brand-primary)] flex items-center justify-between"
+    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-4 text-xs">
+      {/* Top OpenEduCat Control Bar */}
+      <div className="bg-white rounded-[4px] border border-[#dee2e6] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <ClipboardCheck size={18} className="text-[var(--oe-brand-primary)]" />
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Rapid Class Roll Call</h2>
+            <p className="text-[11px] text-slate-500">One-click stream attendance with auto-populated rosters, approved leave sync &amp; parent alerts</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!activeSheet && board?.myStreams?.length > 0 && (
+            <div className="inline-flex rounded-[4px] border border-slate-300 bg-white overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setScope('my')}
+                className={`px-3 py-1.5 font-medium ${scope === 'my' ? 'bg-[var(--oe-brand-primary)] text-white' : 'text-slate-700 hover:bg-slate-50'}`}
+              >
+                My Streams ({board.myStreams.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('all')}
+                className={`px-3 py-1.5 font-medium border-l border-slate-300 ${scope === 'all' ? 'bg-[var(--oe-brand-primary)] text-white' : 'text-slate-700 hover:bg-slate-50'}`}
+              >
+                All Campus Streams ({board.streams?.length ?? 0})
+              </button>
+            </div>
+          )}
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => { setDate(e.target.value); setActiveSheet(null); }}
+            className="px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white text-slate-700"
+          />
+          {board?.slots?.length > 0 && (
+            <select
+              value={slotId}
+              onChange={(e) => { setSlotId(e.target.value); setActiveSheet(null); }}
+              className="px-2.5 py-1.5 border border-slate-300 rounded-[4px] bg-white text-slate-700"
             >
-              <div>
-                <div className="font-bold text-slate-900">{s.name}</div>
-                <div className="text-slate-500">{s.register_id__label} · {s.attendance_date}</div>
-              </div>
-              <span className="px-2 py-0.5 rounded bg-[var(--oe-surface-pale-blue)] text-[var(--oe-brand-primary)] font-semibold capitalize">{s.state}</span>
-            </button>
-          ))}
+              {board.slots.map((sl: any) => (
+                <option key={sl.id} value={sl.id}>{sl.name}</option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate({ area: 'module', appId: 'attendance', model: undefined, recordId: undefined, action: 'kiosk_attendance' })}
+            className="px-3 py-1.5 rounded-[4px] border border-[#dee2e6] bg-[#f8f9fa] hover:bg-slate-100 font-medium text-slate-700 flex items-center gap-1.5"
+          >
+            <ScanLine size={13} /> Kiosk Mode
+          </button>
         </div>
       </div>
+
+      {/* Active Inline Roll-Call Sheet View */}
+      {activeSheet ? (
+        <div className="bg-white rounded-[4px] border border-[#dee2e6] overflow-hidden">
+          <div className="px-4 py-3 bg-[#f8f9fa] border-b border-[#dee2e6] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => { setActiveSheet(null); loadBoard(date, slotId); }}
+                className="px-2.5 py-1 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1"
+              >
+                <ArrowLeft size={13} /> Streams
+              </button>
+              <div>
+                <div className="font-bold text-sm text-slate-900">
+                  {activeStreamName} — <span className="font-mono text-xs text-slate-600">{activeSheet.name}</span>
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Date: {activeSheet.attendance_date} · Status: <strong className="uppercase">{activeSheet.state}</strong>
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">Present: {sheetStats.present}</span>
+              <span className="px-2 py-1 rounded bg-amber-50 border border-amber-200 text-amber-800 font-semibold">Late: {sheetStats.late}</span>
+              <span className="px-2 py-1 rounded bg-sky-50 border border-sky-200 text-sky-800 font-semibold">Excused: {sheetStats.excused}</span>
+              <span className="px-2 py-1 rounded bg-rose-50 border border-rose-200 text-rose-800 font-semibold">Absent: {sheetStats.absent}</span>
+            </div>
+          </div>
+
+          <div className="px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-white">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runSheetAction('action_load_roster')}
+                className="px-3 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-700 flex items-center gap-1.5"
+              >
+                <Users size={13} /> Load Stream Roster
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => runSheetAction('action_mark_all_present')}
+                className="px-3 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-700 flex items-center gap-1.5"
+              >
+                <UserCheck size={13} /> Mark All Present
+              </button>
+              <button
+                type="button"
+                onClick={() => openModel('op.attendance.sheet', { recordId: activeSheet.id, view: 'form' })}
+                className="px-3 py-1.5 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 font-medium text-slate-700"
+              >
+                Open Full Form
+              </button>
+            </div>
+            <button
+              type="button"
+              disabled={busy || activeSheet.state === 'done'}
+              onClick={() => runSheetAction('attendance_done')}
+              className="px-4 py-1.5 rounded-[4px] bg-[var(--oe-brand-primary)] hover:bg-[var(--oe-brand-primary-dark)] disabled:opacity-50 text-white font-semibold flex items-center gap-1.5"
+            >
+              <CheckCircle2 size={14} /> {activeSheet.state === 'done' ? 'Attendance Submitted' : 'Attendance Taken (Notify Absentee Parents)'}
+            </button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-[#f8f9fa] border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-4 py-2.5 w-28 whitespace-nowrap">Adm / GR No</th>
+                  <th className="px-4 py-2.5">Learner</th>
+                  <th className="px-4 py-2.5 w-12 text-center">Sex</th>
+                  <th className="px-4 py-2.5 whitespace-nowrap">Status</th>
+                  <th className="px-4 py-2.5">Remark</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {activeLines.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                      No learners loaded on this sheet yet. Click &ldquo;Load Stream Roster&rdquo; to populate active students.
+                    </td>
+                  </tr>
+                ) : (
+                  activeLines.map((line) => (
+                    <tr key={line.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2 font-mono text-slate-600">{line.student_gr_no || '—'}</td>
+                      <td className="px-4 py-2 font-semibold text-slate-900">{line.student_id__label || `Student #${line.student_id}`}</td>
+                      <td className="px-4 py-2 text-center uppercase text-slate-500">{line.student_gender === 'f' ? 'F' : line.student_gender === 'm' ? 'M' : '—'}</td>
+                      <td className="px-4 py-2">
+                        <div className="inline-flex rounded-[4px] border border-slate-300 bg-white overflow-hidden divide-x divide-slate-200">
+                          {([
+                            ['present', 'Present', 'bg-emerald-600 text-white'],
+                            ['late', 'Late', 'bg-amber-600 text-white'],
+                            ['excused', 'Excused', 'bg-sky-600 text-white'],
+                            ['absent', 'Absent', 'bg-rose-600 text-white'],
+                          ] as const).map(([key, lbl, activeCls]) => {
+                            const isActive = Boolean(line[key]);
+                            return (
+                              <button
+                                key={key}
+                                type="button"
+                                onClick={() => setLineStatus(line.id, key)}
+                                className={`px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                                  isActive ? activeCls : 'text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </td>
+                      <td className="px-4 py-2">
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={board?.remarks?.some((r: any) => r.name === line.remark) ? line.remark : ''}
+                            onChange={(e) => { if (e.target.value) setLineRemark(line.id, e.target.value); }}
+                            className="px-2 py-1 border border-slate-300 rounded-[4px] bg-white text-slate-700 text-[11px] w-28 shrink-0"
+                          >
+                            <option value="">Preset...</option>
+                            {(board?.remarks ?? []).map((rm: any) => (
+                              <option key={rm.id} value={rm.name}>{rm.name}</option>
+                            ))}
+                          </select>
+                          <input
+                            type="text"
+                            value={line.remark ?? ''}
+                            onChange={(e) => setActiveLines((prev) => prev.map((l) => (l.id === line.id ? { ...l, remark: e.target.value } : l)))}
+                            onBlur={(e) => setLineRemark(line.id, e.target.value)}
+                            placeholder="Optional note..."
+                            className="flex-1 min-w-0 px-2 py-1 border border-slate-300 rounded-[4px] text-[11px]"
+                          />
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Stream Cards Grid */}
+          {loading ? (
+            <div className="bg-white rounded-[4px] border border-[#dee2e6] p-6 text-center text-slate-500">
+              Loading streams &amp; roll-call status...
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {visibleStreams.map((stream) => {
+                const st = stream.today_stats ?? { present: 0, late: 0, excused: 0, absent: 0, total: 0 };
+                const sheetState = stream.today_sheet?.state;
+                return (
+                  <div
+                    key={stream.id}
+                    className="bg-white rounded-[4px] border border-[#dee2e6] p-4 flex flex-col justify-between gap-3"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">{stream.name}</div>
+                          <div className="text-[11px] text-slate-500">{stream.course_id__label || 'Unassigned Course'}</div>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase border ${
+                          sheetState === 'done'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : sheetState
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-50 text-slate-600 border-slate-200'
+                        }`}>
+                          {sheetState === 'done' ? 'Taken' : sheetState ? 'In Progress' : 'Pending'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 flex items-center justify-between pt-1">
+                        <span>Class Teacher: <strong>{stream.class_teacher_id__label || 'Unassigned'}</strong></span>
+                        <span className="font-mono text-slate-500">{stream.student_count} learners</span>
+                      </div>
+                      {st.total > 0 && (
+                        <div className="flex items-center gap-2 pt-1 text-[11px]">
+                          <span className="text-emerald-700 font-semibold">P: {st.present}</span>
+                          <span className="text-amber-700 font-semibold">L: {st.late}</span>
+                          <span className="text-sky-700 font-semibold">E: {st.excused}</span>
+                          <span className="text-rose-700 font-semibold">A: {st.absent}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => openStreamRollCall(stream)}
+                        className="flex-1 py-1.5 px-3 rounded-[4px] bg-[var(--oe-brand-primary)] hover:bg-[var(--oe-brand-primary-dark)] text-white font-semibold text-center"
+                      >
+                        {sheetState ? 'Open Roll Call' : 'Take Roll Call'}
+                      </button>
+                      <a
+                        href={`/api/v1/reports/attendance_monthly_matrix/${stream.id}/print?month=${date.slice(0, 7)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="py-1.5 px-2.5 rounded-[4px] border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium flex items-center gap-1"
+                        title="Print Monthly Attendance Register"
+                      >
+                        <Printer size={13} /> Register
+                      </a>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Chronic Absenteeism Early-Warning Summary */}
+          {board?.attendanceRadar?.flaggedCount > 0 && (
+            <div className="bg-white rounded-[4px] border border-[#dee2e6] overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#f8f9fa] border-b border-[#dee2e6] flex items-center justify-between">
+                <span className="font-semibold text-slate-700 flex items-center gap-1.5">
+                  <AlertTriangle size={14} className="text-amber-600" />
+                  Chronic Absenteeism Alerts ({board.attendanceRadar.flaggedCount})
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Policy: &lt;{board.attendanceRadar.minPct}% or &ge;{board.attendanceRadar.maxConsec} consecutive absences
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {board.attendanceRadar.flagged.slice(0, 5).map((f: any) => (
+                  <button
+                    key={f.student_id}
+                    type="button"
+                    onClick={() => openModel('op.student', { recordId: f.student_id, view: 'form' })}
+                    className="w-full text-left px-4 py-2 hover:bg-slate-50 flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <span className="font-semibold text-[var(--oe-brand-primary)]">{f.student_name}</span>
+                      <span className="text-slate-500 ml-2">{f.gr_no} · {f.batch_name}</span>
+                    </div>
+                    <span className="text-amber-800 font-medium">{f.reason}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 };
@@ -1659,21 +2137,23 @@ export const BiDashboardView: React.FC = () => {
   const [invoices, setInvoices] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
 
+  const { selectedCompanyIds } = useErp();
+
   useEffect(() => {
     Promise.all([
       apiFetch('/api/v1/kpi/executive').catch(() => null),
-      callKw('account.move', 'search_read', { limit: 10 }).catch(() => ({ records: [] })),
-      callKw('helpdesk.ticket', 'search_read', { limit: 10 }).catch(() => ({ records: [] })),
+      callKw('account.move', 'search_read', { limit: 100 }).catch(() => ({ records: [] })),
+      callKw('helpdesk.ticket', 'search_read', { limit: 50 }).catch(() => ({ records: [] })),
     ]).then(([ex, invRes, tktRes]) => {
       setExecData(ex);
-      setInvoices(invRes.records ?? []);
+      setInvoices((invRes.records ?? []).filter((m: any) => m.move_type === 'out_invoice' || !m.move_type));
       setTickets(tktRes.records ?? []);
     });
-  }, []);
+  }, [selectedCompanyIds]);
 
   const dashTitle = BI_SECTIONS.flatMap((s) => s.items).find((i) => i.id === selectedDash)?.label || 'Sales';
-  const totalInvoiced = Number(execData?.totals?.totalInvoiced ?? 330000);
-  const totalCollected = Number(execData?.totals?.totalCollected ?? 25000);
+  const totalInvoiced = Number(execData?.totals?.totalInvoiced ?? 0);
+  const totalCollected = Number(execData?.totals?.totalCollected ?? 0);
   const openTickets = tickets.filter((t) => t.stage !== 'done').length;
 
   const cards =
@@ -1693,8 +2173,8 @@ export const BiDashboardView: React.FC = () => {
         ]
       : [
           { label: 'Tuition & Fees Volume', value: `${currencyCode} ${totalInvoiced.toLocaleString()}`, delta: '+18.4%', bg: 'bg-sky-50 border-sky-200' },
-          { label: 'Active Learners', value: String(execData?.totals?.students ?? 4), delta: 'Across Campuses', bg: 'bg-emerald-50 border-emerald-200' },
-          { label: 'Admissions Pipeline', value: String(execData?.totals?.admissions ?? 5), delta: '7-Step Funnel', bg: 'bg-amber-50 border-amber-200' },
+          { label: 'Active Learners', value: String(execData?.totals?.students ?? 0), delta: 'Across Campuses', bg: 'bg-emerald-50 border-emerald-200' },
+          { label: 'Admissions Pipeline', value: String(execData?.totals?.admissions ?? 0), delta: '7-Step Funnel', bg: 'bg-amber-50 border-amber-200' },
           { label: 'Average Fee Value', value: `${currencyCode} ${Math.round(totalInvoiced / Math.max(1, invoices.length)).toLocaleString()}`, delta: 'Per Invoice', bg: 'bg-indigo-50 border-indigo-200' },
         ];
 
@@ -1819,6 +2299,235 @@ export const BiDashboardView: React.FC = () => {
             </div>
           </div>
         </main>
+      </div>
+    </div>
+  );
+};
+
+export const LmsSummaryView: React.FC = () => {
+  const { selectedCompanyIds, openModel, showToast } = useErp();
+  const [loading, setLoading] = useState(true);
+  const [courses, setCourses] = useState<any[]>([]);
+  const [modules, setModules] = useState<any[]>([]);
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+  const [quizzes, setQuizzes] = useState<any[]>([]);
+  const [quizResults, setQuizResults] = useState<any[]>([]);
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const [c, m, e, q, qr, an] = await Promise.all([
+        callKw('op.course', 'search_read', { limit: 200 }).catch(() => ({ records: [] })),
+        callKw('op.course.module', 'search_read', { limit: 500 }).catch(() => ({ records: [] })),
+        callKw('op.course.enrollment', 'search_read', { limit: 500 }).catch(() => ({ records: [] })),
+        callKw('op.quiz', 'search_read', { limit: 200 }).catch(() => ({ records: [] })),
+        callKw('op.quiz.result', 'search_read', { limit: 200 }).catch(() => ({ records: [] })),
+        callKw('op.course.announcement', 'search_read', { limit: 100 }).catch(() => ({ records: [] })),
+      ]);
+      setCourses(c.records ?? []);
+      setModules(m.records ?? []);
+      setEnrollments(e.records ?? []);
+      setQuizzes(q.records ?? []);
+      setQuizResults(qr.records ?? []);
+      setAnnouncements(an.records ?? []);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to load LMS summary', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, [selectedCompanyIds]);
+
+  const publishedCourses = courses.filter((c) => c.is_lms_published !== false && c.state !== 'draft');
+  const lessonRows = modules.filter((m) => !m.is_module && m.active !== false);
+  const completedEnrollments = enrollments.filter((e) => e.state === 'done');
+  const completionRate = enrollments.length > 0 ? Math.round((completedEnrollments.length / enrollments.length) * 100) : 0;
+  const avgQuizPct = quizResults.length > 0
+    ? Math.round(quizResults.reduce((s, r) => s + Number(r.percentage ?? r.score ?? 0), 0) / quizResults.length)
+    : 0;
+
+  return (
+    <div className="p-4 md:p-6 space-y-5 max-w-7xl mx-auto">
+      <div className="bg-white border border-[#dee2e6] rounded-[4px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-bold text-slate-900">LMS eLearning Summary &amp; Engagement</h1>
+          <p className="text-xs text-slate-500">Live course catalog, lesson coverage, learner enrollments, completion rates &amp; quiz performance</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            onClick={() => openModel('op.course', { appId: 'lms', view: 'kanban' })}
+            className="px-3 py-1.5 rounded-[4px] border border-[#dee2e6] bg-[#f8f9fa] hover:bg-slate-100 font-medium flex items-center gap-1.5"
+          >
+            <BookOpen size={13} /> Courses
+          </button>
+          <button
+            onClick={() => openModel('op.course.enrollment', { appId: 'lms', view: 'list' })}
+            className="px-3 py-1.5 rounded-[4px] border border-[#dee2e6] bg-[#f8f9fa] hover:bg-slate-100 font-medium flex items-center gap-1.5"
+          >
+            <Users size={13} /> Enrollments
+          </button>
+          <button
+            onClick={load}
+            disabled={loading}
+            className="px-3 py-1.5 rounded-[4px] font-medium text-white bg-[var(--oe-brand-primary)] hover:bg-[var(--oe-brand-primary-dark)] flex items-center gap-1.5"
+          >
+            <RefreshCw size={13} /> {loading ? 'Loading...' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          onClick={() => openModel('op.course', { appId: 'lms', view: 'kanban' })}
+          className="text-left p-4 rounded-[4px] bg-white border border-[#dee2e6] hover:shadow-sm transition-all border-t-[3px]"
+          style={{ borderTopColor: 'var(--oe-brand-primary)' }}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Published Courses</span>
+            <GraduationCap size={16} className="text-[var(--oe-brand-primary)]" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{publishedCourses.length} / {courses.length}</div>
+          <div className="text-[11px] text-slate-500 mt-1">{lessonRows.length} published lessons across catalog</div>
+        </button>
+
+        <button
+          onClick={() => openModel('op.course.enrollment', { appId: 'lms', view: 'list' })}
+          className="text-left p-4 rounded-[4px] bg-white border border-[#dee2e6] hover:shadow-sm transition-all border-t-[3px]"
+          style={{ borderTopColor: '#16a34a' }}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Learner Enrollments</span>
+            <Users size={16} className="text-emerald-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{enrollments.length}</div>
+          <div className="text-[11px] text-emerald-700 font-medium mt-1">{completedEnrollments.length} completed ({completionRate}%)</div>
+        </button>
+
+        <button
+          onClick={() => openModel('op.quiz', { appId: 'quiz', view: 'list' })}
+          className="text-left p-4 rounded-[4px] bg-white border border-[#dee2e6] hover:shadow-sm transition-all border-t-[3px]"
+          style={{ borderTopColor: 'var(--oe-brand-gold)' }}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Quizzes &amp; Attempts</span>
+            <ClipboardCheck size={16} className="text-amber-600" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{quizResults.length}</div>
+          <div className="text-[11px] text-slate-500 mt-1">{quizzes.length} quizzes · Avg score {avgQuizPct}%</div>
+        </button>
+
+        <button
+          onClick={() => openModel('op.course.announcement', { appId: 'lms', view: 'list' })}
+          className="text-left p-4 rounded-[4px] bg-white border border-[#dee2e6] hover:shadow-sm transition-all border-t-[3px]"
+          style={{ borderTopColor: 'var(--oe-brand-accent)' }}
+        >
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Course Announcements</span>
+            <Award size={16} className="text-[var(--oe-brand-accent)]" />
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">{announcements.length}</div>
+          <div className="text-[11px] text-slate-500 mt-1">Updates &amp; forum broadcasts</div>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 bg-white rounded-[4px] border border-[#dee2e6] overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#f8f9fa] border-b border-[#dee2e6] font-bold text-xs text-slate-800">
+            Course Catalog &amp; Learner Completion
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <tr>
+                  <th className="px-3.5 py-2 font-semibold">Course</th>
+                  <th className="px-3 py-2 font-semibold">Lessons</th>
+                  <th className="px-3 py-2 font-semibold">Enrolled</th>
+                  <th className="px-3 py-2 font-semibold">Avg Progress</th>
+                  <th className="px-3 py-2 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {courses.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-6 text-center text-slate-400">No LMS courses available yet.</td>
+                  </tr>
+                ) : courses.map((c) => {
+                  const cLessons = lessonRows.filter((m) => Number(m.course_id) === Number(c.id));
+                  const cEnrs = enrollments.filter((e) => Number(e.course_id) === Number(c.id));
+                  const avgProg = cEnrs.length > 0
+                    ? Math.round(cEnrs.reduce((s, e) => s + Number(e.progress || 0), 0) / cEnrs.length)
+                    : 0;
+                  const isPub = c.is_lms_published !== false && c.state !== 'draft';
+                  return (
+                    <tr
+                      key={c.id}
+                      onClick={() => openModel('op.course', { appId: 'lms', recordId: c.id, view: 'form' })}
+                      className="hover:bg-slate-50 cursor-pointer"
+                    >
+                      <td className="px-3.5 py-2.5">
+                        <div className="font-semibold text-[var(--oe-brand-primary)]">{c.name}</div>
+                        <div className="text-[10.5px] text-slate-400 font-mono">{c.code}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-slate-700">{cLessons.length}</td>
+                      <td className="px-3 py-2.5 text-slate-700">{cEnrs.length}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-20 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-emerald-600" style={{ width: `${avgProg}%` }} />
+                          </div>
+                          <span className="font-mono text-[11px] text-slate-700">{avgProg}%</span>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={`px-2 py-0.5 rounded text-[10.5px] font-semibold ${isPub ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
+                          {isPub ? 'Published' : 'Draft'}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 bg-white rounded-[4px] border border-[#dee2e6] overflow-hidden">
+          <div className="px-4 py-2.5 bg-[#f8f9fa] border-b border-[#dee2e6] font-bold text-xs text-slate-800">
+            Recent Enrollments &amp; Progress
+          </div>
+          <table className="w-full text-left text-xs">
+            <tbody className="divide-y divide-slate-100">
+              {enrollments.length === 0 ? (
+                <tr>
+                  <td className="px-4 py-6 text-center text-slate-400">No learner enrollments recorded yet.</td>
+                </tr>
+              ) : enrollments.slice(0, 8).map((enr) => (
+                <tr
+                  key={enr.id}
+                  onClick={() => openModel('op.course.enrollment', { appId: 'lms', recordId: enr.id, view: 'form' })}
+                  className="hover:bg-slate-50 cursor-pointer"
+                >
+                  <td className="px-3.5 py-2.5">
+                    <div className="font-medium text-slate-800">{enr.user_id__label || `User #${enr.user_id}`}</div>
+                    <div className="text-[11px] text-slate-500 truncate max-w-[190px]">{enr.course_id__label || `Course #${enr.course_id}`}</div>
+                  </td>
+                  <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-700">
+                    {Math.round(Number(enr.progress || 0))}%
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <span className={`px-2 py-0.5 rounded text-[10.5px] font-semibold ${enr.state === 'done' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-sky-50 text-sky-700 border border-sky-200'}`}>
+                      {enr.state === 'done' ? 'Completed' : 'In Progress'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

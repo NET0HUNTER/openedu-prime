@@ -22,7 +22,7 @@ export interface IrModelAccess {
   active?: boolean;
 }
 
-export type ScopePreset = 'all' | 'own_campus' | 'own_records' | 'assigned_faculty' | 'protect_posted';
+export type ScopePreset = 'all' | 'own_campus' | 'own_records' | 'assigned_faculty' | 'assigned_stream' | 'protect_posted';
 
 export interface IrRule {
   id?: number;
@@ -44,8 +44,33 @@ export const FINANCIAL_MODELS = new Set([
   'account.move',
   'account.move.line',
   'account.journal',
+  'account.account',
+  'account.tax',
   'account.payment',
   'account.batch.payment',
+  'account.payment.method.line',
+  'account.partial.reconcile',
+  'account.full.reconcile',
+  'account.bank.statement',
+  'account.bank.statement.line',
+  'account.bank.feed.config',
+  'account.reconcile.model',
+  'account.budget',
+  'account.budget.line',
+  'account.einvoice.config',
+  'account.external.connector',
+  'account.external.mapping',
+  'account.sync.log',
+  'account.change.lock.date',
+  'payment.provider',
+  'payment.transaction',
+  'op.fees.plan',
+  'op.fees.plan.line',
+  'op.fees.terms',
+  'op.scholarship',
+  'op.scholarship.type',
+  'hr.salary.rule',
+  'hr.payslip.run',
   'sale.order',
   'sale.order.line',
   'purchase.order',
@@ -80,8 +105,10 @@ export const CORE_SAFE_READ_MODELS = new Set([
 
 export const ACADEMIC_WRITE_MODELS = new Set([
   'op.session',
+  'op.attendance.register',
   'op.attendance.sheet',
   'op.attendance.line',
+  'op.stream.subject',
   'op.assignment',
   'op.assignment.sub.line',
   'op.quiz',
@@ -105,11 +132,138 @@ export const PORTAL_SELF_SERVICE_MODELS = new Set([
   'helpdesk.ticket',
   'grievance',
   'student.leave.request',
+  'calendar.event',
+  'e.sign.request',
   'mail.message',
-  'mail.activity',
 ]);
 
+/** Methods strictly reserved for Student accounts (Parents cannot take child exams, submit homework, or complete lessons). */
+export const STUDENT_ONLY_PORTAL_METHODS = new Set([
+  'op.course.enroll_learner',
+  'op.course.enrollment.action_complete',
+  'op.course.enrollment.action_start',
+  'op.quiz.submit_attempt',
+  'op.quiz.result.get_action_submit',
+  'op.quiz.result.get_action_done',
+  'op.assignment.sub.line.act_submit',
+  'op.assignment.sub.line.action_submit',
+  'op.assignment.sub.line.submit',
+  'op.thesis.progress.action_submit',
+]);
+
+/** Methods strictly reserved for Parent/Guardian accounts (Students cannot pay tuition or sign parental KDPA waivers). */
+export const PARENT_ONLY_PORTAL_METHODS = new Set([
+  'account.move.pay_mpesa',
+  'e.sign.request.sign_now',
+  'sign.request.sign_now',
+]);
+
+/** Strict (model.method) allowlist shared between server RPC guards and client portal FormView buttons. */
+export const PORTAL_ALLOWED_METHODS = new Set([
+  ...STUDENT_ONLY_PORTAL_METHODS,
+  ...PARENT_ONLY_PORTAL_METHODS,
+  'op.quiz.view_quiz',
+  'op.subject.registration.get_action_submit',
+  'op.subject.registration.action_submit',
+  'op.subject.registration.action_submitted',
+  'op.subject.registration.submit',
+  'student.leave.request.action_submit',
+  'student.leave.request.act_submit',
+  'student.leave.request.action_confirm',
+  'op.student.course.change.req.action_submit',
+  'op.student.course.change.req.action_cancel',
+  'grievance.action_submit',
+  'grievance.action_submitted',
+  'grievance.submitted_progressbar',
+  'grievance.cancel_progressbar',
+  'multi.approval.type.create_request',
+]);
+
+/**
+ * Exact per-model field allowlist for portal (student/parent) create & write operations.
+ * Any field not in a model's allowlist is strictly rejected on the server and rendered read-only in the UI.
+ */
+export const PORTAL_WRITABLE_FIELDS: Record<string, { fields: Set<string>; editableStates?: Set<string> }> = {
+  'op.assignment.sub.line': {
+    fields: new Set(['assignment_id', 'student_id', 'description', 'submission_date', 'company_id', 'attachment', 'document_binary_content', 'document_name']),
+    editableStates: new Set(['draft', 'change']),
+  },
+  'op.quiz.result': {
+    fields: new Set(['name', 'quiz_id', 'student_id', 'user_id', 'categ_id', 'total_marks', 'company_id', 'state']),
+    editableStates: new Set(['open']),
+  },
+  'op.quiz.result.line': {
+    fields: new Set(['result_id', 'name', 'que_type', 'question_mark', 'given_answer', 'company_id']),
+  },
+  'op.subject.registration': {
+    fields: new Set(['name', 'student_id', 'course_id', 'batch_id', 'compulsory_subject_ids', 'elective_subject_ids', 'is_extra_private_subject', 'private_subject_name', 'company_id']),
+    editableStates: new Set(['draft']),
+  },
+  'op.student.course.change.req': {
+    fields: new Set(['name', 'student_id', 'from_course_id', 'to_course_id', 'reason_to_change', 'company_id']),
+    editableStates: new Set(['draft']),
+  },
+  'student.leave.request': {
+    fields: new Set(['name', 'student_id', 'leave_type', 'start_date', 'end_date', 'from_date', 'to_date', 'duration', 'description', 'company_id']),
+    editableStates: new Set(['draft']),
+  },
+  'grievance': {
+    fields: new Set(['name', 'subject', 'grievance_for', 'student_id', 'parent_id', 'grievance_category_id', 'course_id', 'batch_id', 'description', 'company_id']),
+    editableStates: new Set(['draft']),
+  },
+  'helpdesk.ticket': {
+    fields: new Set(['name', 'issue_name', 'subject', 'description', 'help_description', 'category', 'priority', 'partner_id', 'student_id', 'company_id']),
+    editableStates: new Set(['new', 'draft', 'open']),
+  },
+  'op.media.queue': {
+    fields: new Set(['name', 'media_id', 'student_id', 'date_from', 'date_to', 'company_id']),
+    editableStates: new Set(['request', 'draft']),
+  },
+  'calendar.event': {
+    fields: new Set(['name', 'start_date', 'stop_date', 'location', 'online_meeting_url', 'description', 'student_id', 'parent_id', 'is_parent_meeting', 'company_id']),
+  },
+  'e.sign.request': {
+    fields: new Set(['signer_name', 'signer_email', 'kdpa_media_consent', 'kdpa_cctv_consent', 'kdpa_medical_consent']),
+    editableStates: new Set(['draft', 'sent', 'partial']),
+  },
+  'mail.message': {
+    fields: new Set(['model', 'res_model', 'res_id', 'body', 'message_type', 'author_name', 'author_id', 'company_id']),
+  },
+};
+
+/** Internal administrative, HR, user directory, and ledger models that portal roles (student/parent) must NEVER read. */
+export function isPortalBlockedReadModel(model: string): boolean {
+  return (
+    model === 'res.users' ||
+    model === 'res.users.role' ||
+    model === 'res.config.settings' ||
+    model === 'queue.job' ||
+    model.startsWith('hr.') ||
+    model.startsWith('ir.') ||
+    model.startsWith('account.bank.') ||
+    model.startsWith('account.external.') ||
+    model.startsWith('account.reconcile.') ||
+    model === 'account.account' ||
+    model === 'account.journal' ||
+    model === 'account.tax' ||
+    model === 'account.budget' ||
+    model === 'account.budget.line' ||
+    model === 'account.einvoice.config' ||
+    model === 'account.change.lock.date' ||
+    model === 'account.sync.log' ||
+    model === 'account.batch.payment' ||
+    model === 'account.payment.method.line' ||
+    model === 'account.partial.reconcile' ||
+    model === 'account.full.reconcile' ||
+    model === 'payment.provider' ||
+    model.startsWith('purchase.') ||
+    model.startsWith('stock.')
+  );
+}
+
 export function classifyModelGroup(modelName: string): string {
+  if (modelName === 'hr.salary.rule' || modelName === 'hr.payslip.run') return 'Finance & Accounting';
+  if (modelName === 'op.health' || modelName === 'op.ied.log') return 'Health & Infirmary (KDPA)';
   if (modelName.startsWith('hr.')) return 'HR & Payroll';
   if (modelName.startsWith('op.media') || modelName.startsWith('op.library') || modelName === 'barcode.issue.media') {
     return 'Library';
@@ -244,8 +398,23 @@ export function buildDefaultAccessBlueprint(
       };
     }
     if (baseRole === 'faculty') {
-      const isRestricted = FINANCIAL_MODELS.has(model) || model === 'ir.cron' || model === 'queue.job';
+      const isRestricted =
+        FINANCIAL_MODELS.has(model) ||
+        module_group === 'Health & Infirmary (KDPA)' ||
+        module_group === 'Admissions' ||
+        model === 'ir.cron' ||
+        model === 'queue.job';
       const isCoreSafe = CORE_SAFE_READ_MODELS.has(model);
+      const isReadOnlyRoster = new Set([
+        'op.student',
+        'op.parent',
+        'op.faculty',
+        'op.batch',
+        'op.program',
+        'op.department',
+        'op.academic.year',
+        'op.academic.term',
+      ]).has(model);
       const isAcademicWrite =
         ACADEMIC_WRITE_MODELS.has(model) ||
         module_group === 'LMS & E-Learning' ||
@@ -256,9 +425,9 @@ export function buildDefaultAccessBlueprint(
         model_label: m.string,
         module_group,
         perm_read: isRestricted ? isCoreSafe : true,
-        perm_write: isRestricted ? false : isAcademicWrite || !model.startsWith('res.'),
-        perm_create: isRestricted ? false : isAcademicWrite || !model.startsWith('res.'),
-        perm_unlink: isRestricted ? false : model.startsWith('op.quiz') || model.startsWith('op.assignment') || model.startsWith('op.course.module'),
+        perm_write: isRestricted || isReadOnlyRoster ? false : isAcademicWrite || !model.startsWith('res.'),
+        perm_create: isRestricted || isReadOnlyRoster ? false : isAcademicWrite || !model.startsWith('res.'),
+        perm_unlink: isRestricted || isReadOnlyRoster ? false : model.startsWith('op.quiz') || model.startsWith('op.assignment') || model.startsWith('op.course.module'),
       };
     }
     if (baseRole === 'backoffice') {
@@ -280,7 +449,7 @@ export function buildDefaultAccessBlueprint(
     }
     // Portal roles (student / parent)
     const selfService = PORTAL_SELF_SERVICE_MODELS.has(model);
-    const blockedInternal = model.startsWith('hr.') || model.startsWith('ir.') || model === 'res.users.role';
+    const blockedInternal = isPortalBlockedReadModel(model);
     return {
       model_name: model,
       model_label: m.string,
@@ -493,12 +662,21 @@ export function checkModelAccess(
   // 2. Fallback static RBAC rules by base profile
   if (role === 'admin') return { allowed: true };
 
-  if (role === 'faculty' && FINANCIAL_MODELS.has(model)) {
-    if (action === 'read' && CORE_SAFE_READ_MODELS.has(model)) return { allowed: true };
-    return {
-      allowed: false,
-      reason: `Access Denied: Role 'faculty' is restricted from ${action} operations on financial/system model '${model}' (RBAC ir.model.access restriction).`,
-    };
+  if (role === 'faculty') {
+    if (FINANCIAL_MODELS.has(model) || model === 'ir.cron' || model === 'queue.job') {
+      if (action === 'read' && CORE_SAFE_READ_MODELS.has(model)) return { allowed: true };
+      return {
+        allowed: false,
+        reason: `Access Denied: Role 'faculty' is restricted from ${action} operations on financial/system model '${model}' (RBAC ir.model.access restriction).`,
+      };
+    }
+    if (action === 'unlink' && !(model.startsWith('op.quiz') || model.startsWith('op.assignment') || model.startsWith('op.course.module'))) {
+      return {
+        allowed: false,
+        reason: `Access Denied: Role 'faculty' cannot delete records in '${model}'.`,
+      };
+    }
+    return { allowed: true };
   }
 
   if (role === 'backoffice') {
@@ -512,6 +690,12 @@ export function checkModelAccess(
   }
 
   if (role === 'student' || role === 'parent') {
+    if (isPortalBlockedReadModel(model)) {
+      return {
+        allowed: false,
+        reason: `Access Denied: Portal role '${role}' cannot access restricted internal model '${model}'.`,
+      };
+    }
     if (action === 'read') return { allowed: true };
     if ((action === 'create' || action === 'write') && PORTAL_SELF_SERVICE_MODELS.has(model)) {
       return { allowed: true };
@@ -572,12 +756,26 @@ export function evaluateRecordRuleWrite(
 
     if (rule.scope_preset === 'assigned_faculty' && user.faculty_id && record?.faculty_id) {
       if (Number(record.faculty_id) !== Number(user.faculty_id)) {
-        if (!permAllowed) {
-          return {
-            allowed: false,
-            reason: `Access Denied by Record Rule '${rule.name}': Only your assigned sessions/classes can be modified.`,
-          };
-        }
+        return {
+          allowed: false,
+          reason: `Access Denied by Record Rule '${rule.name}': Only your assigned sessions/classes can be accessed or modified.`,
+        };
+      }
+    }
+
+    if (rule.scope_preset === 'assigned_stream' && user.faculty_id && record) {
+      const assignedBatches: number[] = Array.isArray(user.assigned_batch_ids) ? user.assigned_batch_ids.map(Number) : [];
+      const isStreamOwner =
+        (model === 'op.batch' && (Number(record.class_teacher_id) === Number(user.faculty_id) || Number(record.assistant_teacher_id) === Number(user.faculty_id))) ||
+        (record.class_teacher_id && Number(record.class_teacher_id) === Number(user.faculty_id)) ||
+        (record.faculty_id && Number(record.faculty_id) === Number(user.faculty_id)) ||
+        (record.batch_id && assignedBatches.includes(Number(record.batch_id)));
+      const hasScopeField = Boolean(record.class_teacher_id || record.assistant_teacher_id || record.batch_id || record.faculty_id);
+      if (hasScopeField && !isStreamOwner) {
+        return {
+          allowed: false,
+          reason: `Access Denied by Record Rule '${rule.name}': Restricted to your assigned stream(s) as Class Teacher.`,
+        };
       }
     }
 
@@ -587,7 +785,7 @@ export function evaluateRecordRuleWrite(
         (user.id && Number(record.create_uid) === Number(user.id)) ||
         (user.employee_id && Number(record.employee_id) === Number(user.employee_id)) ||
         (user.student_id && Number(record.student_id) === Number(user.student_id));
-      if (!isOwner && !permAllowed) {
+      if (!isOwner && (record.user_id || record.employee_id || record.student_id || record.create_uid)) {
         return {
           allowed: false,
           reason: `Access Denied by Record Rule '${rule.name}': Restricted to your own records.`,
@@ -629,6 +827,23 @@ export function filterRowsByRecordRules<T extends Record<string, any>>(
           return false;
         }
       }
+      if (rule.scope_preset === 'assigned_faculty' && user.faculty_id && rec.faculty_id) {
+        if (Number(rec.faculty_id) !== Number(user.faculty_id)) {
+          return false;
+        }
+      }
+      if (rule.scope_preset === 'assigned_stream' && user.faculty_id) {
+        const assignedBatches: number[] = Array.isArray(user.assigned_batch_ids) ? user.assigned_batch_ids.map(Number) : [];
+        const isStreamOwner =
+          (model === 'op.batch' && (Number(rec.class_teacher_id) === Number(user.faculty_id) || Number(rec.assistant_teacher_id) === Number(user.faculty_id))) ||
+          (rec.class_teacher_id && Number(rec.class_teacher_id) === Number(user.faculty_id)) ||
+          (rec.faculty_id && Number(rec.faculty_id) === Number(user.faculty_id)) ||
+          (rec.batch_id && assignedBatches.includes(Number(rec.batch_id)));
+        const hasScopeField = Boolean(rec.class_teacher_id || rec.assistant_teacher_id || rec.batch_id || rec.faculty_id);
+        if (hasScopeField && !isStreamOwner) {
+          return false;
+        }
+      }
       if (rule.scope_preset === 'own_records') {
         const isOwner =
           (user.id && Number(rec.user_id) === Number(user.id)) ||
@@ -636,7 +851,7 @@ export function filterRowsByRecordRules<T extends Record<string, any>>(
           (user.employee_id && Number(rec.employee_id) === Number(user.employee_id)) ||
           (user.student_id && Number(rec.student_id) === Number(user.student_id));
         // Only apply own_records filter if any ownership column is populated on the row
-        if ((rec.user_id || rec.employee_id || rec.student_id) && !isOwner) {
+        if ((rec.user_id || rec.employee_id || rec.student_id || rec.create_uid) && !isOwner) {
           return false;
         }
       }

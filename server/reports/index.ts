@@ -5,11 +5,14 @@ import {
   renderStudentIdCardReport,
   renderCourseEnrollmentReport,
   renderAttendanceSummaryReport,
+  renderMonthlyAttendanceMatrixReport,
   renderAdmissionLetterReport,
   renderMarksheetReport,
   renderLibraryCardReport,
   renderLibraryBarcodeReport,
   renderEmployeeBadgeReport,
+  renderStudentFeeStatementReport,
+  renderPayslipReport,
   renderGenericReport,
   type CompanyInfo,
 } from './qweb_templates.js';
@@ -48,6 +51,8 @@ export function renderQwebReportHtml(opts: {
     html = renderStudentIdCardReport(record, effectiveCompany);
   } else if (reportIdOrAction === 'student_course_enrollment' || reportIdOrAction.includes('course_enrollment')) {
     html = renderCourseEnrollmentReport(record, effectiveCompany);
+  } else if (reportIdOrAction === 'attendance_monthly_matrix' || reportIdOrAction.includes('monthly_matrix')) {
+    html = renderMonthlyAttendanceMatrixReport(record, effectiveCompany);
   } else if (reportIdOrAction === 'student_attendance_summary' || reportIdOrAction.includes('attendance_summary')) {
     html = renderAttendanceSummaryReport(record, effectiveCompany);
   } else if (reportIdOrAction === 'student_information' || reportIdOrAction.includes('report_student_information')) {
@@ -60,6 +65,10 @@ export function renderQwebReportHtml(opts: {
     html = renderLibraryBarcodeReport(record, effectiveCompany);
   } else if (reportIdOrAction === 'student_library_card' || reportIdOrAction.includes('library')) {
     html = renderLibraryCardReport(record, effectiveCompany);
+  } else if (reportIdOrAction === 'student_fee_statement' || reportIdOrAction.includes('student_fee_statement')) {
+    html = renderStudentFeeStatementReport(record, effectiveCompany);
+  } else if (targetModel === 'hr.payslip' || reportIdOrAction.includes('payslip')) {
+    html = renderPayslipReport(record, effectiveCompany);
   } else if (reportIdOrAction.includes('badge') || targetModel === 'hr.employee') {
     html = renderEmployeeBadgeReport(record, effectiveCompany);
   } else {

@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { AppDef, ModelDef, PortalCard, Role } from '@shared/meta/index';
-import { apiFetch, setApiContext } from '../lib/api';
+import { apiFetch, setApiContext, setApiStudentContext } from '../lib/api';
 
 export interface RouteState {
   area: 'public' | 'login' | 'apps' | 'module' | 'portal';
@@ -8,6 +8,7 @@ export interface RouteState {
   appId?: string;
   model?: string;
   recordId?: number;
+  courseId?: number;
   action?: string;
   view?: 'kanban' | 'list' | 'form' | 'calendar' | 'pivot' | 'graph';
   domain?: Record<string, unknown>;
@@ -39,13 +40,17 @@ interface ErpSessionContextValue {
   openModel: (model: string, opts?: { recordId?: number; view?: RouteState['view']; domain?: Record<string, unknown>; appId?: string }) => void;
   toggleCompany: (id: number) => void;
   selectAllCompanies: () => void;
-  loginAsDemo: (role: Role) => Promise<void>;
+  loginAsDemo: (role: Role | string, login?: string) => Promise<void>;
   loginWithEmail: (login: string, password?: string) => Promise<void>;
   completePasswordReset: (token: string, password: string) => Promise<void>;
   logout: () => void;
   refreshSession: () => Promise<void>;
   term: (word: string) => string;
   currencyCode: string;
+  activeChildId: number | 'all' | null;
+  setActiveChildId: (id: number | 'all' | null) => void;
+  parentChildren: Record<string, any>[];
+  setParentChildren: (list: Record<string, any>[]) => void;
 }
 
 const ErpContext = createContext<ErpSessionContextValue | null>(null);
@@ -83,6 +88,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [viewEditorOpen, setViewEditorOpen] = useState(false);
   const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [activeChildId, setActiveChildIdState] = useState<number | 'all' | null>(null);
+  const [parentChildren, setParentChildren] = useState<Record<string, any>[]>([]);
+
+  const setActiveChildId = useCallback((id: number | 'all' | null) => {
+    setActiveChildIdState(id);
+    setApiStudentContext(id ?? undefined);
+    if (id !== null && id !== undefined) {
+      sessionStorage.setItem('oe_child_id', String(id));
+    } else {
+      sessionStorage.removeItem('oe_child_id');
+    }
+  }, []);
   const parseRouteFromLocation = (): RouteState => {
     const p = window.location.pathname;
     if (p === '/web/login' || p === '/web/reset_password') return { area: 'login', publicPath: '/' };
@@ -111,7 +128,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           else if (appId === 'dashboards') action = 'bi_dashboard';
           else if (appId === 'kpi_dashboard') action = 'kpi_dashboard';
           else if (appId === 'aio') action = 'ai_playground';
-          else if (appId === 'courses' || appId === 'course') {
+          else if (appId === 'accounting') {
+            model = 'account.journal';
+          } else if (appId === 'infirmary') {
+            model = 'op.health';
+          } else if (appId === 'courses' || appId === 'course') {
             appId = 'lms';
             model = 'op.course';
           } else if (appId === 'students' || appId === 'student') {
@@ -121,6 +142,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           if (model === 'course' || model === 'courses') model = 'op.course';
           if (model === 'student' || model === 'students') model = 'op.student';
+          if (appId === 'accounting' && model === 'dashboard') model = 'account.journal';
+          if (model === 'accounting_reports' || model === 'bank_reconciliation' || model === 'accounting_sync_hub') {
+            action = model;
+            model = undefined;
+          }
         }
 
         const effectiveRecordId = queryRecordId ?? pathRecordId;
@@ -177,7 +203,19 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? compIds
       : (sess.user?.company_ids?.length ? sess.user.company_ids : (sess.companies ?? []).map((c: any) => c.id));
     setSelectedCompanyIds(allowed);
-    setApiContext({ userId: sess.user?.id, companyIds: allowed });
+    let restoredChild: number | 'all' | undefined;
+    if (sess.user?.role === 'parent') {
+      const savedChild = sessionStorage.getItem('oe_child_id');
+      if (savedChild === 'all') restoredChild = 'all';
+      else if (savedChild && Number(savedChild) > 0) restoredChild = Number(savedChild);
+      else if (sess.user?.student_id) restoredChild = Number(sess.user.student_id);
+      setActiveChildIdState(restoredChild ?? null);
+    } else {
+      sessionStorage.removeItem('oe_child_id');
+      setActiveChildIdState(null);
+      setParentChildren([]);
+    }
+    setApiContext({ userId: sess.user?.id, companyIds: allowed, studentId: restoredChild });
     const activeCo = (sess.companies ?? []).find((c: any) => c.id === allowed[0]) ?? sess.companies?.[0];
     applyThemeCss(activeCo);
     return sess.user;
@@ -204,10 +242,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       else if (merged.area === 'apps') url = '/openeducat/apps_menu';
       else if (merged.area === 'module') {
         const baseApp = merged.appId || 'app';
-        const modelSegment = merged.model && merged.model !== baseApp ? `/${merged.model}` : '';
+        const seg = merged.model && merged.model !== baseApp ? `/${merged.model}` : (!merged.model && merged.action ? `/${merged.action}` : '');
         const recSegment = merged.recordId ? `/${merged.recordId}` : '';
         const viewParam = merged.view && merged.view !== 'list' ? `?view=${merged.view}` : '';
-        url = `/openeducat/${baseApp}${modelSegment}${recSegment}${viewParam}`;
+        url = `/openeducat/${baseApp}${seg}${recSegment}${viewParam}`;
       }
       window.history.pushState({}, '', url);
       return merged;
@@ -257,10 +295,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setApiContext({ userId: user?.id, companyIds: all });
   }, [companies, user?.id]);
 
-  const loginAsDemo = useCallback(async (role: Role) => {
+  const loginAsDemo = useCallback(async (role: Role | string, login?: string) => {
     const res = await apiFetch<{ user: Record<string, any>; redirect: string }>('/api/v1/auth/demo-login', {
       method: 'POST',
-      body: JSON.stringify({ role }),
+      body: JSON.stringify({ role, ...(login ? { login } : {}) }),
     });
     localStorage.setItem('oe_uid', String(res.user.id));
     await loadForUser(res.user.id);
@@ -295,6 +333,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = useCallback(() => {
     localStorage.removeItem('oe_uid');
+    sessionStorage.removeItem('oe_child_id');
+    setActiveChildIdState(null);
+    setParentChildren([]);
+    setApiStudentContext(undefined);
     navigate({ area: 'login' });
   }, [navigate]);
 
@@ -322,6 +364,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       apps, models, portalCards, publicRoutes, route, viewEditorOpen, themeDrawerOpen, toast,
       setViewEditorOpen, setThemeDrawerOpen, showToast, navigate, openApp, openModel,
       toggleCompany, selectAllCompanies, loginAsDemo, loginWithEmail, completePasswordReset, logout, refreshSession, term, currencyCode,
+      activeChildId, setActiveChildId, parentChildren, setParentChildren,
     }}>
       {children}
     </ErpContext.Provider>

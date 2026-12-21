@@ -296,61 +296,18 @@ export function dispatchEmailAsync(opts: Parameters<typeof sendTemplatedEmail>[0
   });
 }
 
-export async function triggerMpesaStkPush(opts: { phone: string; amount: number; move_id?: number; student_id?: number; accountRef?: string }) {
-  const settings = store.getSettings();
-  const inv = opts.move_id ? store.byId('account.move', opts.move_id) : undefined;
-  const stu = opts.student_id ? store.byId('op.student', opts.student_id) : undefined;
-  const ref = opts.accountRef || stu?.gr_no || inv?.name || `SCH-${Date.now()}`;
-
-  // If Daraja production/sandbox credentials are configured, hit Safaricom Daraja OAuth + STK Push
-  if (settings.mpesa_env !== 'simulate' && settings.mpesa_consumer_key && settings.mpesa_consumer_secret && settings.mpesa_passkey) {
-    const base = settings.mpesa_env === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-    const creds = Buffer.from(`${settings.mpesa_consumer_key}:${settings.mpesa_consumer_secret}`).toString('base64');
-    const authRes = await fetch(`${base}/oauth/v1/generate?grant_type=client_credentials`, {
-      headers: { Authorization: `Basic ${creds}` },
-    });
-    const authData = (await authRes.json()) as { access_token?: string };
-    const ts = new Date().toISOString().replace(/[-:T.Z]/g, '').slice(0, 14);
-    const password = Buffer.from(`${settings.mpesa_shortcode}${settings.mpesa_passkey}${ts}`).toString('base64');
-    const stkRes = await fetch(`${base}/mpesa/stkpush/v1/processrequest`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${authData.access_token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        BusinessShortCode: settings.mpesa_shortcode,
-        Password: password,
-        Timestamp: ts,
-        TransactionType: 'CustomerPayBillOnline',
-        Amount: Math.round(opts.amount),
-        PartyA: opts.phone.replace(/^\+/, ''),
-        PartyB: settings.mpesa_shortcode,
-        PhoneNumber: opts.phone.replace(/^\+/, ''),
-        CallBackURL: settings.mpesa_callback_url,
-        AccountReference: ref,
-        TransactionDesc: `School Fee Payment (${ref})`,
-      }),
-    });
-    const data = (await stkRes.json()) as Record<string, string>;
-    return store.create('payment.transaction', {
-      reference: ref, provider: 'mpesa', phone: opts.phone, amount: opts.amount,
-      move_id: opts.move_id, student_id: opts.student_id,
-      merchant_request_id: data.MerchantRequestID, checkout_request_id: data.CheckoutRequestID,
-      result_desc: data.CustomerMessage || 'STK Push sent', state: 'pending', company_id: inv?.company_id ?? 1,
-    });
-  }
-
-  // Simulation mode (default until school enters Daraja keys in Settings -> Payments)
-  const tx = store.create('payment.transaction', {
-    reference: ref, provider: 'mpesa', phone: opts.phone, amount: opts.amount,
-    move_id: opts.move_id, student_id: opts.student_id,
-    merchant_request_id: `SIM-MR-${Date.now()}`, checkout_request_id: `ws_CO_SIM_${Date.now()}`,
-    mpesa_receipt: `SLK${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
-    result_desc: 'Simulated Daraja STK Push settled instantly.', state: 'done', company_id: inv?.company_id ?? 1,
+export async function triggerMpesaStkPush(opts: { phone: string; amount: number; move_id?: number; student_id?: number; accountRef?: string; provider_id?: number }) {
+  const { initiateProviderPayment } = await import('./accounting/banking.js');
+  const res = await initiateProviderPayment(store, {
+    provider_id: opts.provider_id,
+    provider_code: 'mpesa_daraja',
+    move_id: opts.move_id,
+    student_id: opts.student_id,
+    amount: opts.amount,
+    phone: opts.phone,
+    account_ref: opts.accountRef,
   });
-  if (inv) {
-    const rem = Math.max(0, Number(inv.amount_residual ?? inv.amount_total) - opts.amount);
-    store.write('account.move', inv.id, { amount_residual: rem, payment_state: rem === 0 ? 'paid' : 'partial' });
-  }
-  return tx;
+  return res.transaction;
 }
 
 export async function sendWhatsAppMessage(to: string, body: string, recipient_name = 'Recipient', res_model?: string, res_id?: number) {

@@ -1,0 +1,16 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,35,&H00FFFFFF,&H0000D7FF,&H142E1507,&H00000000,-1,0,0,0,100,100,0,0,3,10,0,2,140,140,26,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.45,0:00:04.13,Default,,0,0,0,,Extending beyond physical shelves, the Digital Library gives every
+Dialogue: 0,0:00:04.13,0:00:06.99,Default,,0,0,0,,student 24/7 access to past papers,
+Dialogue: 0,0:00:06.99,0:00:09.54,Default,,0,0,0,,e-books, and revision videos from home.

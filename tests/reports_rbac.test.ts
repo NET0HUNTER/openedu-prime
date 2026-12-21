@@ -5,6 +5,8 @@ import { seedOshwal } from '../server/seeds/oshwal.js';
 import { store } from '../server/store.js';
 import { detectLanIpv4, resolvePublicOrigin } from '../server/integrations.js';
 import { getReportsForModel, checkModelAccess } from '../shared/meta/index.js';
+import { getYouTubeEmbedUrl } from '../client/lib/format.js';
+import { gradeQuestion } from '../shared/quizGrading.js';
 
 describe('OpenEduCat Reports Engine, Downloads & RBAC Security Hierarchy', () => {
   const app = createApp();
@@ -418,5 +420,378 @@ describe('OpenEduCat Reports Engine, Downloads & RBAC Security Hierarchy', () =>
     const chatterOutbox = store.all('comm.outbox').find((o) => o.to === 'invite@oshwalacademy.sc.ke' && String(o.body).includes('Hello Simon, welcome aboard!'));
     expect(chatterOutbox).toBeDefined();
     expect(chatterOutbox!.body_html).toContain('<!DOCTYPE html>');
+  });
+
+  it('updates module-level role permissions atomically without touching other modules', async () => {
+    const createRole = await request(app)
+      .post('/api/v1/models/res-users-role')
+      .set('X-User-Id', '1')
+      .send({ name: 'Module Matrix Teacher', code: 'ROLE-MAT-TEACHER', base_role: 'faculty', active: true });
+    expect(createRole.status).toBe(201);
+    const roleId = createRole.body.record.id;
+
+    // 1. Set ONLY 'HR & Payroll' to 'none'
+    const hrNone = await request(app)
+      .post('/api/v1/dataset/call_kw/res.users.role/set_module_permission')
+      .set('X-User-Id', '1')
+      .send({ id: roleId, args: { module_group: 'HR & Payroll', level: 'none' } });
+    expect(hrNone.status).toBe(200);
+    expect(hrNone.body.message).toContain('HR & Payroll:');
+    expect(hrNone.body.message).toContain('No Access');
+
+    const linesAfterHrNone: any[] = hrNone.body.record.access_ids;
+    const hrLines = linesAfterHrNone.filter((l) => l.module_group === 'HR & Payroll');
+    const acadLines = linesAfterHrNone.filter((l) => l.module_group === 'Academics & SIS');
+    expect(hrLines.length).toBeGreaterThan(10);
+    expect(hrLines.every((l) => !l.perm_read && !l.perm_write && !l.perm_create && !l.perm_unlink)).toBe(true);
+    // Academics & SIS must remain untouched
+    expect(acadLines.some((l) => l.perm_read)).toBe(true);
+
+    // 2. Set ONLY 'Library' to 'read' (View Only)
+    const libView = await request(app)
+      .post('/api/v1/dataset/call_kw/res.users.role/set_module_permission')
+      .set('X-User-Id', '1')
+      .send({ id: roleId, args: { module_group: 'Library', level: 'read' } });
+    expect(libView.status).toBe(200);
+    expect(libView.body.message).toContain('Library:');
+    expect(libView.body.message).toContain('View Only');
+    const libLines = libView.body.record.access_ids.filter((l: any) => l.module_group === 'Library');
+    expect(libLines.length).toBeGreaterThan(3);
+    expect(libLines.every((l: any) => l.perm_read && !l.perm_write && !l.perm_create && !l.perm_unlink)).toBe(true);
+
+    // 3. Reject missing module_group defensively
+    const badCall = await request(app)
+      .post('/api/v1/dataset/call_kw/res.users.role/set_module_permission')
+      .set('X-User-Id', '1')
+      .send({ id: roleId, args: {} });
+    expect(badCall.status).toBe(400);
+  });
+
+  it('verifies Faculty Simon provisioning in SIS, Teacher role RBAC matrix, and row-level privacy for payslips, leaves & tickets', async () => {
+    // 1. Verify Simon exists in SIS op.faculty and hr.employee
+    const facSimon = store.all('op.faculty').find((f) => f.email === 'simon24njoroge@gmail.com');
+    expect(facSimon).toBeDefined();
+    expect(facSimon!.first_name).toBe('Simon');
+    expect(facSimon!.last_name).toBe('Njoroge');
+    expect(facSimon!.emp_id).toBe(4);
+
+    const empSimon = store.all('hr.employee').find((e) => e.work_email === 'simon24njoroge@gmail.com');
+    expect(empSimon).toBeDefined();
+    expect(empSimon!.name).toBe('Simon Njoroge');
+
+    // 2. Query payslips as Simon (X-User-Id: 6) vs Admin (X-User-Id: 1)
+    const simonSlips = await request(app).get('/api/v1/models/hr-payslip').set('X-User-Id', '6');
+    expect(simonSlips.status).toBe(200);
+    expect(simonSlips.body.records.length).toBe(1);
+    expect(simonSlips.body.records[0].user_id).toBe(6);
+    expect(simonSlips.body.records[0].net_wage).toBe(123720);
+
+    const adminSlips = await request(app).get('/api/v1/models/hr-payslip').set('X-User-Id', '1');
+    expect(adminSlips.status).toBe(200);
+    expect(adminSlips.body.records.length).toBeGreaterThanOrEqual(2);
+
+    // 3. Query leaves as Simon
+    const simonLeaves = await request(app).get('/api/v1/models/hr-leave').set('X-User-Id', '6');
+    expect(simonLeaves.status).toBe(200);
+    expect(simonLeaves.body.records.length).toBe(1);
+    expect(simonLeaves.body.records[0].employee_id).toBe(4);
+
+    // 4. Query support tickets as Simon
+    const simonTickets = await request(app).get('/api/v1/models/helpdesk-ticket').set('X-User-Id', '6');
+    expect(simonTickets.status).toBe(200);
+    expect(simonTickets.body.records.length).toBe(1);
+    expect(simonTickets.body.records[0].create_uid).toBe(6);
+
+    // 5. Verify 403 when Simon attempts to tamper with other employee leave or read financial records
+    const finCheck = await request(app).get('/api/v1/models/account-move').set('X-User-Id', '6');
+    expect(finCheck.status).toBe(403);
+
+    const tamperLeave = await request(app)
+      .patch('/api/v1/models/hr-leave/2')
+      .set('X-User-Id', '6')
+      .send({ state: 'refuse' });
+    expect(tamperLeave.status).toBe(403);
+  });
+
+  it('parses and embeds educational YouTube video URLs across courses, modules and digital library with privacy player', () => {
+    // 1. Test YouTube URL parser with watch?v=, youtu.be, embed, shorts, and full iframe tags
+    expect(getYouTubeEmbedUrl('https://www.youtube.com/watch?v=kKKM8Y-u7ds')).toBe('https://www.youtube-nocookie.com/embed/kKKM8Y-u7ds');
+    expect(getYouTubeEmbedUrl('https://youtu.be/kKKM8Y-u7ds?t=15')).toBe('https://www.youtube-nocookie.com/embed/kKKM8Y-u7ds');
+    expect(getYouTubeEmbedUrl('https://www.youtube.com/embed/kKKM8Y-u7ds')).toBe('https://www.youtube-nocookie.com/embed/kKKM8Y-u7ds');
+    expect(getYouTubeEmbedUrl('https://www.youtube.com/shorts/kKKM8Y-u7ds')).toBe('https://www.youtube-nocookie.com/embed/kKKM8Y-u7ds');
+    expect(getYouTubeEmbedUrl('<iframe width="560" height="315" src="https://www.youtube.com/embed/kKKM8Y-u7ds" title="Physics Video"></iframe>'))
+      .toBe('https://www.youtube-nocookie.com/embed/kKKM8Y-u7ds');
+    expect(getYouTubeEmbedUrl('https://example.com/not-youtube')).toBeNull();
+    expect(getYouTubeEmbedUrl('')).toBeNull();
+    expect(getYouTubeEmbedUrl(undefined)).toBeNull();
+
+    // 2. Verify seeded op.course.module video URLs
+    const seededVideos = store.all('op.course.module').filter((m) => m.module_category === 'video');
+    expect(seededVideos.length).toBeGreaterThanOrEqual(2);
+    for (const v of seededVideos) {
+      expect(v.video_type).toBe('url');
+      expect(getYouTubeEmbedUrl(v.video_url)).toBeTruthy();
+      expect(getYouTubeEmbedUrl(v.video_url)).toContain('https://www.youtube-nocookie.com/embed/');
+    }
+  });
+
+  it('marks lesson quizzes server-side, hides answer keys from learners, and recomputes LMS progress over all lessons', async () => {
+    // Pure grading rules
+    expect(gradeQuestion({ que_type: 'optional', answer: 'm/s²', mark: 5 }, 'M/S²').correct).toBe(true);
+    expect(gradeQuestion({ que_type: 'numeric', answer: '42', mark: 4 }, '42.0').correct).toBe(true);
+    expect(gradeQuestion({ que_type: 'numeric', answer: '42', mark: 4 }, '').correct).toBe(false);
+    expect(gradeQuestion({ que_type: 'multiple_choice', answer: 'A, C', mark: 4 }, ['C', 'A']).correct).toBe(true);
+    expect(gradeQuestion({ que_type: 'multiple_choice', answer: 'A, C', mark: 4 }, ['A']).correct).toBe(false);
+    expect(gradeQuestion({ que_type: 'descriptive', answer: '', mark: 4 }, 'essay').correct).toBeNull();
+    expect(gradeQuestion({ que_type: 'blank', answer: '', mark: 4 }, 'anything').correct).toBeNull(); // no key => never auto-awarded
+
+    const student = store.all('res.users').find((u) => u.role === 'student')!;
+    const quiz = store.all('op.quiz')[0];
+    const lines = store.all('op.quiz.line').filter((l) => Number(l.quiz_id) === quiz.id);
+    expect(lines.length).toBeGreaterThan(0);
+
+    // Learners never receive the answer key
+    const read = await request(app)
+      .post('/api/v1/dataset/call_kw/op.quiz.line/search_read')
+      .set('X-User-Id', String(student.id))
+      .send({ all_companies: true, domain: { quiz_id: quiz.id } });
+    expect(read.status).toBe(200);
+    expect(read.body.records.length).toBe(lines.length);
+    expect(read.body.records.every((r: any) => !('answer' in r))).toBe(true);
+
+    // Server marks the attempt from the stored key
+    const answers = Object.fromEntries(lines.map((l) => [l.id, String(l.que_type) === 'multiple_choice' ? String(l.answer).split(',').map((s) => s.trim()) : l.answer]));
+    const sub = await request(app)
+      .post('/api/v1/dataset/call_kw/op.quiz/submit_attempt')
+      .set('X-User-Id', String(student.id))
+      .send({ id: quiz.id, args: { answers, pass_percentage: 50 } });
+    expect(sub.status).toBe(200);
+    expect(sub.body.data.pct).toBe(100);
+    expect(sub.body.data.passed).toBe(true);
+    const result = store.byId('op.quiz.result', sub.body.data.result_id)!;
+    expect(result.state).toBe('done');
+    expect(store.all('op.quiz.result.line').filter((l) => Number(l.result_id) === result.id).length).toBe(lines.length);
+
+    // Progress counts lessons added after enrollment
+    const course = store.all('op.course').find((c) => store.all('op.course.module').some((m) => Number(m.course_id) === c.id))!;
+    const chapter = store.create('op.course.module', { name: 'Chapter 1 — Forces', course_id: course.id, is_module: true, sequence: 1, is_published: true, company_id: course.company_id });
+    const enr = await request(app)
+      .post('/api/v1/dataset/call_kw/op.course/enroll_learner')
+      .set('X-User-Id', '1')
+      .send({ id: course.id, args: { user_id: student.id } });
+    expect(enr.status).toBe(200);
+    const enrollmentId = enr.body.record.id;
+    // Chapter headings are not lessons: no enrollment line, and they never count towards progress
+    expect(store.all('op.course.enrollment.line').some((l) => Number(l.enrollment_id) === enrollmentId && Number(l.module_id) === chapter.id)).toBe(false);
+    const late = store.create('op.course.module', { name: 'Late lesson', course_id: course.id, module_category: 'article', is_published: true, company_id: course.company_id });
+    const encLines = store.all('op.course.enrollment.line').filter((l) => Number(l.enrollment_id) === enrollmentId);
+    for (const l of encLines) store.write('op.course.enrollment.line', l.id, { is_completed: true });
+    expect(Number(store.byId('op.course.enrollment', enrollmentId)!.progress)).toBeLessThan(100);
+    store.create('op.course.enrollment.line', { enrollment_id: enrollmentId, module_id: late.id, is_completed: true, company_id: course.company_id });
+    expect(Number(store.byId('op.course.enrollment', enrollmentId)!.progress)).toBe(100);
+  });
+
+  it('auto-populates stream roster, syncs approved leave to Excused, and enforces mutual exclusivity on attendance lines', async () => {
+    const batch = store.all('op.batch').find((b) => store.all('op.student').some((s) => Number(s.batch_id) === b.id))!;
+    const streamStudents = store.all('op.student').filter((s) => Number(s.batch_id) === batch.id && !s.alumni_boolean);
+    expect(streamStudents.length).toBeGreaterThan(0);
+
+    // Approve a student leave request overlapping 2026-09-14
+    const targetStu = streamStudents[0];
+    const leave = store.create('student.leave.request', {
+      student_id: targetStu.id,
+      start_date: '2026-09-14',
+      end_date: '2026-09-16',
+      reason: 'Medical appointment',
+      state: 'draft',
+      company_id: targetStu.company_id,
+    });
+    const approveRes = await request(app)
+      .post('/api/v1/dataset/call_kw/student.leave.request/action_approve')
+      .set('X-User-Id', '1')
+      .send({ id: leave.id });
+    expect(approveRes.status).toBe(200);
+
+    // Open roll-call sheet for 2026-09-14 via Rapid Roll-Call endpoint
+    const openRes = await request(app)
+      .post('/api/v1/attendance/roll-call-open')
+      .set('X-User-Id', '1')
+      .send({ batch_id: batch.id, date: '2026-09-14' });
+    expect(openRes.status).toBe(200);
+    expect(openRes.body.lines.length).toBe(streamStudents.length);
+
+    const leaveLine = openRes.body.lines.find((l: any) => Number(l.student_id) === targetStu.id);
+    expect(leaveLine.excused).toBe(true);
+    expect(leaveLine.present).toBe(false);
+    expect(leaveLine.absent).toBe(false);
+
+    // Mutual exclusivity: marking line Absent clears excused/present/late
+    const wRes = await request(app)
+      .post('/api/v1/dataset/call_kw/op.attendance.line/write')
+      .set('X-User-Id', '1')
+      .send({ id: leaveLine.id, vals: { absent: true } });
+    expect(wRes.status).toBe(200);
+    const updatedLine = store.byId('op.attendance.line', leaveLine.id)!;
+    expect(updatedLine.absent).toBe(true);
+    expect(updatedLine.excused).toBe(false);
+    expect(updatedLine.present).toBe(false);
+    expect(updatedLine.late).toBe(false);
+  });
+
+  it('routes kiosk check-ins by stream & date, deduplicates re-scans, and applies configurable late cut-off', async () => {
+    const stu = store.all('op.student').find((s) => s.batch_id && s.pin)!;
+    const earlyRes = await request(app)
+      .post('/api/v1/attendance/kiosk-checkin')
+      .send({ pin: stu.pin, date: '2026-09-15', check_in_time: '07:45' });
+    expect(earlyRes.status).toBe(200);
+    expect(earlyRes.body.status).toBe('present');
+    expect(Number(earlyRes.body.sheet.batch_id)).toBe(Number(stu.batch_id));
+
+    const sheetId = earlyRes.body.sheet.id;
+    const countBefore = store.all('op.attendance.line').filter((l) => Number(l.attendance_id) === sheetId && Number(l.student_id) === stu.id).length;
+    expect(countBefore).toBe(1);
+
+    // Re-scan after 08:00 cut-off updates existing line in place to Late (no duplicate)
+    const lateRes = await request(app)
+      .post('/api/v1/attendance/kiosk-checkin')
+      .send({ pin: stu.pin, date: '2026-09-15', check_in_time: '08:22' });
+    expect(lateRes.status).toBe(200);
+    expect(lateRes.body.status).toBe('late');
+    const countAfter = store.all('op.attendance.line').filter((l) => Number(l.attendance_id) === sheetId && Number(l.student_id) === stu.id).length;
+    expect(countAfter).toBe(1);
+    const line = store.all('op.attendance.line').find((l) => Number(l.attendance_id) === sheetId && Number(l.student_id) === stu.id)!;
+    expect(line.late).toBe(true);
+    expect(line.present).toBe(false);
+  });
+
+  it('enforces assigned_stream Class Teacher RBAC scope on attendance sheets', async () => {
+    const roleRes = await request(app)
+      .post('/api/v1/dataset/call_kw/res.users.role/web_save')
+      .set('X-User-Id', '1')
+      .send({ vals: { name: 'Stream Class Teacher', code: 'ROLE-CT', base_role: 'faculty' } });
+    const roleId = roleRes.body.record.id;
+    const sheetModel = store.all('ir.model').find((m) => m.model === 'op.attendance.sheet')!;
+    store.create('ir.rule', {
+      name: 'Class Teacher — Assigned Stream Only',
+      role_id: roleId,
+      model_id: sheetModel.id,
+      model_name: 'op.attendance.sheet',
+      scope_preset: 'assigned_stream',
+      perm_read: true,
+      perm_write: true,
+      perm_create: true,
+      perm_unlink: false,
+      active: true,
+    });
+
+    const batches = store.all('op.batch');
+    const ownedBatch = batches[0];
+    const otherBatch = store.create('op.batch', {
+      name: 'Year 10 — Stream West (Same Campus)',
+      code: 'Y10W-TEST',
+      course_id: ownedBatch.course_id,
+      company_id: ownedBatch.company_id,
+    });
+
+    const ctUser = store.create('res.users', {
+      name: 'Class Teacher Test',
+      login: 'ct.test@oshwalacademy.sc.ke',
+      role: 'faculty',
+      role_id: roleId,
+      company_id: ownedBatch.company_id,
+    });
+    const ctFaculty = store.create('op.faculty', {
+      first_name: 'Class',
+      last_name: 'Teacher',
+      email: 'ct.test@oshwalacademy.sc.ke',
+      user_id: ctUser.id,
+      company_id: ownedBatch.company_id,
+    });
+    store.write('op.batch', ownedBatch.id, { class_teacher_id: ctFaculty.id });
+
+    const otherSheet = store.create('op.attendance.sheet', {
+      name: 'OTHER-STREAM-SHEET',
+      batch_id: otherBatch.id,
+      course_id: otherBatch.course_id,
+      attendance_date: '2026-09-18',
+      state: 'start',
+      company_id: otherBatch.company_id,
+    });
+
+    const blocked = await request(app)
+      .post('/api/v1/dataset/call_kw/op.attendance.sheet/write')
+      .set('X-User-Id', String(ctUser.id))
+      .send({ id: otherSheet.id, vals: { state: 'done' } });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error).toContain('Assigned Stream');
+  });
+
+  it('resolves exam grades dynamically from op.grade.scale (Oshwal IGCSE + optional KNEC CBC/KCSE presets) and promotes students', async () => {
+    // 1. Load optional KNEC CBC & KCSE presets via op.grade.scale.load_preset
+    const cbcRes = await request(app)
+      .post('/api/v1/dataset/call_kw/op.grade.scale/load_preset')
+      .set('X-User-Id', '1')
+      .send({ args: { preset: 'knec_cbc' } });
+    expect(cbcRes.status).toBe(200);
+    const cbcScale = cbcRes.body.record;
+    expect(cbcScale.name).toContain('CBC');
+
+    const cbcCourse = store.create('op.course', {
+      name: 'Grade 7 CBC Pilot',
+      code: 'CBC-G7',
+      grade_scale_id: cbcScale.id,
+      company_id: 1,
+    });
+    const exam = store.create('op.exam', { name: 'CBC Math Assessment', course_id: cbcCourse.id, total_marks: 100, min_marks: 40, company_id: 1 });
+    const stu = store.all('op.student')[0];
+    const att = store.create('op.exam.attendees', { exam_id: exam.id, student_id: stu.id, marks: 85, company_id: 1 });
+    expect(att.grade).toContain('EE'); // Resolved from KNEC CBC scale, NOT hardcoded IGCSE '9'!
+
+    // 2. Bulk student promotion via student.migrate.student_migrate_forward
+    const fromCourse = store.byId('op.course', Number(stu.course_id)) || store.all('op.course')[0];
+    const toCourse = store.all('op.course').find((c) => c.id !== fromCourse.id)!;
+    const mig = store.create('student.migrate', {
+      course_from_id: fromCourse.id,
+      course_to_id: toCourse.id,
+      date: '2026-09-20',
+      company_id: stu.company_id,
+    });
+    const promRes = await request(app)
+      .post('/api/v1/dataset/call_kw/student.migrate/student_migrate_forward')
+      .set('X-User-Id', '1')
+      .send({ id: mig.id });
+    expect(promRes.status).toBe(200);
+    expect(promRes.body.data.promotedCount).toBeGreaterThan(0);
+    expect(Number(store.byId('op.student', stu.id)!.course_id)).toBe(toCourse.id);
+    expect(store.all('op.student.progression').some((p) => Number(p.student_id) === stu.id && Number(p.to_course_id) === toCourse.id)).toBe(true);
+  });
+
+  it('renders Monthly Class Attendance Register HTML with Boys/Girls totals and exposes roll-call-board + absenteeism radar', async () => {
+    const batch = store.all('op.batch').find((b) => store.all('op.student').some((s) => Number(s.batch_id) === b.id))!;
+    await request(app)
+      .post('/api/v1/attendance/roll-call-open')
+      .set('X-User-Id', '1')
+      .send({ batch_id: batch.id, date: '2026-09-14' });
+
+    const htmlRes = await request(app)
+      .get(`/api/v1/reports/attendance_monthly_matrix/${batch.id}/print?month=2026-09`)
+      .set('X-User-Id', '1');
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.text).toContain('Monthly Class Attendance Register');
+    expect(htmlRes.text).toContain('Daily Present');
+
+    const boardRes = await request(app)
+      .get('/api/v1/attendance/roll-call-board?date=2026-09-14')
+      .set('X-User-Id', '1');
+    expect(boardRes.status).toBe(200);
+    expect(Array.isArray(boardRes.body.streams)).toBe(true);
+    expect(Array.isArray(boardRes.body.slots)).toBe(true);
+    expect(boardRes.body.attendanceRadar).toBeDefined();
+
+    const kpiRes = await request(app)
+      .get('/api/v1/kpi/executive')
+      .set('X-User-Id', '1');
+    expect(kpiRes.status).toBe(200);
+    expect(kpiRes.body.attendanceRadar).toBeDefined();
   });
 });

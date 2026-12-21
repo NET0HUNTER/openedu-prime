@@ -1,0 +1,16 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,35,&H00FFFFFF,&H0000D7FF,&H142E1507,&H00000000,-1,0,0,0,100,100,0,0,3,10,0,2,140,140,26,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.45,0:00:04.67,Default,,0,0,0,,Even internal IT, facilities, and payroll support tickets remain
+Dialogue: 0,0:00:04.67,0:00:07.38,Default,,0,0,0,,strictly private to the staff member who raised them—
+Dialogue: 0,0:00:07.38,0:00:10.16,Default,,0,0,0,,protecting staff trust across your institution.

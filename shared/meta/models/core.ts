@@ -33,6 +33,23 @@ export const coreModels = [
         term_faculty:char:Label for "Faculty"=Faculty; term_student:char:Label for "Student"=Student;
         academic_year_start_month:integer:Academic Year Start Month=9; withdrawal_notice_days:integer:Withdrawal Notice (days)=90;
         attendance_absentee_alert:bool:Absentee Alerts=true; absentee_channel:sel(whatsapp=WhatsApp|sms=SMS|email=Email)=whatsapp;
+        attendance_auto_populate_roster:bool:Auto-Populate Stream Roster=true;
+        attendance_late_cutoff_time:char:Late Arrival Cut-Off (HH:MM)=08:00;
+        attendance_skip_weekends:bool:Skip Weekends in Auto-Create=true;
+        attendance_chronic_consecutive_days:integer:Chronic Absence Threshold (Days)=3;
+        attendance_min_term_percentage:integer:Min Attendance % Alert=80;
+        enable_boarding_houses:bool:Enable Boarding Houses / Dormitories=false;
+        enable_kenyan_national_ids:bool:Enable Kenyan National / CBC Identifiers=false;
+        campus_isolation_mode:sel(strict=Strict (Block Cross-Campus Mismatches)|warn=Warn Only|off=Off (Single Campus)):Campus Isolation Mode=strict;
+        allow_cross_campus_faculty:bool:Allow Teachers Across Multiple Campuses=true;
+        allow_shared_subjects:bool:Allow Shared Subjects Across Courses=true;
+        enforce_register_capacity:bool:Enforce Admission Register Max Capacity=true;
+        require_parent_on_admission:sel(minors_only=Required for Minors Only|always=Always Required|optional=Optional):Parent / Guardian on Admission=minors_only;
+        guardian_minor_max_age:integer:Minor Age Threshold (Years)=18;
+        auto_issue_library_card:bool:Auto-Issue Library Card on Registration=true;
+        enforce_library_clearance_on_withdrawal:bool:Require Library Clearance on Withdrawal=true;
+        enforce_finance_clearance_on_withdrawal:bool:Require Finance Clearance on Withdrawal=true;
+        default_caution_deposit:money:Default Caution Money Deposit=25000;
         library_fine_per_day:money:Library Fine / Day=20; compliance_warning_days:integer:Compliance Warning (days)=60;
         mpesa_env:sel(simulate=Simulation|sandbox=Daraja Sandbox|production=Daraja Production)=simulate;
         mpesa_consumer_key:char; mpesa_consumer_secret:char; mpesa_shortcode:char:Paybill / Till; mpesa_passkey:char;
@@ -49,7 +66,7 @@ export const coreModels = [
         webhook_url:char; webhook_secret:char;
         etims_enabled:bool:KRA eTIMS Invoicing; exam_board_edi:bool:Exam Board EDI Export;
         website_title:char; website_tagline:char; public_admissions_open:bool=true; demo_logins:bool:Show Demo Login Buttons=true`,
-    tabs: 'Terminology:term_program,term_course,term_batch,term_subject,term_faculty,term_student|Academic Rules:academic_year_start_month,withdrawal_notice_days,library_fine_per_day,compliance_warning_days,attendance_absentee_alert,absentee_channel|Payments (M-Pesa):mpesa_env,mpesa_consumer_key,mpesa_consumer_secret,mpesa_shortcode,mpesa_passkey,mpesa_callback_url,etims_enabled|Messaging:whatsapp_provider,whatsapp_token,whatsapp_phone_number_id,sms_provider,sms_username,sms_api_key,sms_sender_id,email_provider,smtp_host,smtp_port,smtp_encryption,smtp_user,smtp_pass,smtp_from_name,smtp_from_email|AI & Meetings:ai_provider,ai_api_key,ai_model,meeting_provider,meeting_api_key,exam_board_edi|SSO & Webhooks:sso_provider,sso_client_id,sso_issuer_url,webhook_url,webhook_secret|Website:website_title,website_tagline,public_admissions_open,demo_logins',
+    tabs: 'Terminology:term_program,term_course,term_batch,term_subject,term_faculty,term_student|Academic Rules:academic_year_start_month,withdrawal_notice_days,library_fine_per_day,compliance_warning_days,attendance_absentee_alert,absentee_channel,attendance_auto_populate_roster,attendance_late_cutoff_time,attendance_skip_weekends,attendance_chronic_consecutive_days,attendance_min_term_percentage,enable_boarding_houses,enable_kenyan_national_ids,campus_isolation_mode,allow_cross_campus_faculty,allow_shared_subjects,enforce_register_capacity,require_parent_on_admission,guardian_minor_max_age,auto_issue_library_card,enforce_library_clearance_on_withdrawal,enforce_finance_clearance_on_withdrawal,default_caution_deposit|Payments (M-Pesa):mpesa_env,mpesa_consumer_key,mpesa_consumer_secret,mpesa_shortcode,mpesa_passkey,mpesa_callback_url,etims_enabled|Messaging:whatsapp_provider,whatsapp_token,whatsapp_phone_number_id,sms_provider,sms_username,sms_api_key,sms_sender_id,email_provider,smtp_host,smtp_port,smtp_encryption,smtp_user,smtp_pass,smtp_from_name,smtp_from_email|AI & Meetings:ai_provider,ai_api_key,ai_model,meeting_provider,meeting_api_key,exam_board_edi|SSO & Webhooks:sso_provider,sso_client_id,sso_issuer_url,webhook_url,webhook_secret|Website:website_title,website_tagline,public_admissions_open,demo_logins',
     views: 'form,list',
   }),
   M('ir.model', 'Model', {
@@ -99,7 +116,7 @@ export const coreModels = [
     nocompany: true,
     f: `name:char!; role_id:m2o(res.users.role)!:Role; model_id:m2o(ir.model)!:Model;
         model_name:char~:Technical Model;
-        scope_preset:sel(all=All Records|own_campus=Own Campus Only|own_records=Own Created/Assigned Records|assigned_faculty=Assigned Classes & Sessions|protect_posted=Block Delete on Posted Records):Scope Preset=own_campus;
+        scope_preset:sel(all=All Records|own_campus=Own Campus Only|own_records=Own Created/Assigned Records|assigned_faculty=Assigned Classes & Sessions|assigned_stream=Assigned Stream / Class Teacher|protect_posted=Block Delete on Posted Records):Scope Preset=own_campus;
         domain_force:char:Custom Filter JSON;
         perm_read:bool:Read=true; perm_write:bool:Write=true; perm_create:bool:Create=true; perm_unlink:bool:Delete=false;
         global:bool:Global Rule=false; active:bool=true`,
@@ -125,8 +142,26 @@ export const coreModels = [
   M('res.country', 'Country', { nocompany: true, f: 'name:char!; code:char', views: 'list,form' }),
   M('res.country.state', 'Fed. State / County', { nocompany: true, f: 'name:char!; code:char!; country_id:m2o(res.country)!', views: 'list,form' }),
   M('res.country.group', 'Country Group', { nocompany: true, f: 'name:char!; country_ids:m2m(res.country)', views: 'list,form' }),
-  M('res.bank', 'Bank', { nocompany: true, f: 'name:char!; bic:char:Bank Identifier Code; city:char; country:m2o(res.country); active:bool=true', views: 'list,form' }),
-  M('res.partner.bank', 'Bank Account', { f: 'acc_number:char!:Account Number; partner_id:m2o(res.partner)!:Account Holder; bank_id:m2o(res.bank); allow_out_payment:bool=true; company_id:m2o(res.company)', rec: 'acc_number', views: 'list,form' }),
+  M('res.bank', 'Bank', {
+    nocompany: true,
+    f: `name:char!; bic:char:SWIFT / BIC Code; bank_code:char:Local Bank / Sort Code;
+        city:char; country:m2o(res.country);
+        api_driver:sel(manual_file=File Import Only|kcb_buni=KCB Buni API|equity_jenga=Equity Jenga API|coop_connect=Co-op Bank Connect|ncba_api=NCBA API|stanbic_api=Stanbic API|plaid=Plaid Open Banking|yodlee=Yodlee|saltedge=Salt Edge|gocardless=GoCardless|custom_rest=Custom Bank REST)=manual_file;
+        active:bool=true`,
+    list: 'name,bic,bank_code,api_driver,country,active',
+    views: 'list,form',
+  }),
+  M('res.partner.bank', 'Bank Account', {
+    f: `acc_number:char!:Account Number; partner_id:m2o(res.partner)!:Account Holder;
+        bank_id:m2o(res.bank):Bank Institution; branch_name:char:Branch Name;
+        currency_id:m2o(res.currency):Currency;
+        paybill_or_routing:char:Paybill / Routing / Sort Code;
+        iban:char:IBAN (International);
+        allow_out_payment:bool=true; company_id:m2o(res.company)`,
+    rec: 'acc_number',
+    list: 'acc_number,bank_id,branch_name,paybill_or_routing,currency_id,company_id',
+    views: 'list,form',
+  }),
   M('res.lang', 'Language', { nocompany: true, f: 'name:char!; code:char!; iso_code:char; active:bool=true' }),
   M('ir.cron', 'Scheduled Action', {
     nocompany: true,
@@ -134,6 +169,22 @@ export const coreModels = [
         active:bool=true; last_run:datetime~; next_run:datetime~; last_result:char~; description:text`,
     list: 'name,cron,channel,active,last_run,next_run,last_result',
     buttons: 'run_now:!Run Now:*@',
+  }),
+  M('ir.sequence', 'Sequence & Code Format', {
+    nocompany: true,
+    f: `name:char!:Sequence Name; code:char!:Sequence Code; model_name:char!:Target Model; target_field:char!:Target Field;
+        company_id:m2o(res.company):Campus Override (Optional);
+        pattern:char!:Format Pattern=%(campus)s/%(year)s/%(seq)s;
+        padding:integer:Zero Padding=4; number_next:integer:Next Number=1; number_increment:integer:Step=1;
+        reset_period:sel(never=Never Reset|yearly=Reset Every Year|monthly=Reset Every Month|academic_year=Reset Each Academic Year):Reset Policy=yearly;
+        last_reset_key:char~:Last Reset Period;
+        allow_manual_override:bool:Allow Manual Entry=false;
+        auto_uppercase:bool:Auto Uppercase=true;
+        format_regex:char:Custom Format Regex (Optional);
+        preview:char~:Live Preview; active:bool=true`,
+    list: 'name,model_name,target_field,pattern,number_next,reset_period,allow_manual_override,preview,active',
+    panel: 'reset_period',
+    views: 'list,form',
   }),
   M('queue.job', 'Job', {
     nocompany: true,
@@ -187,6 +238,7 @@ export const coreModels = [
         mpesa_receipt:char~:M-Pesa Receipt; result_desc:char~; state:sel(pending=Pending|done=Done|error=Error|cancel=Cancelled)=pending; date:datetime=now`,
     list: 'date,reference,provider,phone,amount,move_id,mpesa_receipt,state',
     buttons: 'simulate_callback:Simulate Callback:pending@',
+    portal: { studentField: 'student_id' },
   }),
   M('ir.module.module', 'Module', {
     nocompany: true,

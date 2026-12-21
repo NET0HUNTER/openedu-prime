@@ -251,9 +251,10 @@ export const assessmentModels = [
   M('op.quiz.line', 'Quiz Question', {
     f: `name:char!:Question; quiz_id:m2o(op.quiz)!; mark:float=2; sequence:integer=10;
         que_type:sel(optional=Single Choice|multiple_choice=Multiple Choice|descriptive=Descriptive|blank=Fill in the Blanks|match_following=Match Following|numeric=Numeric)=optional;
-        case_sensitive:bool=false; answer:text;
+        options:text:Choices (one per line); case_sensitive:bool=false; answer:text:Correct Answer;
         grade_true_id:m2o(op.answer.grade); grade_false_id:m2o(op.answer.grade);
         bank_id:m2o(op.question.bank); company_id:m2o(res.company)`,
+    list: 'sequence,name,que_type,options,answer,mark',
     views: 'list,form',
   }),
   M('op.quiz.question', 'Quiz Question Legacy', {

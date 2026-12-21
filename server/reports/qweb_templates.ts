@@ -284,14 +284,19 @@ export function renderInvoiceReport(record: Record<string, any>, company: Compan
     </address>
   `;
 
-  const lines = Array.isArray(record.invoice_line_ids) && record.invoice_line_ids.length > 0
-    ? record.invoice_line_ids
+  const rawLines = Array.isArray(record.invoice_line_ids)
+    ? record.invoice_line_ids.filter((l: any) => !l.display_type || l.display_type === 'product')
+    : [];
+  const lines = rawLines.length > 0
+    ? rawLines
     : [{
         name: record.line_description || (record.ref ? `[${record.ref}] ${record.name || 'Tuition & Campus Fees'}` : (record.fees_term_id__label || 'Tuition & School Fees')),
         quantity: 1,
         price_unit: totalNum,
         price_subtotal: totalNum,
       }];
+  const untaxedNum = Number(record.amount_untaxed ?? totalNum);
+  const taxNum = Number(record.amount_tax ?? 0);
 
   const contentHtml = `
     <h2><span>Invoice</span> <span>${escapeHtml(invNumber)}</span></h2>
@@ -329,11 +334,51 @@ export function renderInvoiceReport(record: Record<string, any>, company: Compan
 
     <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-top: 18px;">
       <div style="font-size: 13px; color: #212529; margin-top: 8px;">
-        Payment Communication: <strong>${escapeHtml(invNumber)}</strong>
+        <div>Payment Communication: <strong>${escapeHtml(invNumber)}</strong></div>
+        ${record.etims_cu_no ? `<div style="margin-top: 8px; display: flex; gap: 10px; align-items: center;">
+          ${(() => {
+            const payload = String(record.einvoice_qr_url || record.etims_cu_no);
+            let h = 2166136261;
+            for (let i = 0; i < payload.length; i++) { h ^= payload.charCodeAt(i); h = Math.imul(h, 16777619); }
+            const cells: string[] = [];
+            const n = 21;
+            const inFinder = (r: number, c: number) =>
+              (r < 7 && c < 7) || (r < 7 && c >= n - 7) || (r >= n - 7 && c < 7);
+            for (let r = 0; r < n; r++) {
+              for (let c = 0; c < n; c++) {
+                let on = false;
+                if (inFinder(r, c)) {
+                  const lr = r < 7 ? r : r - (n - 7);
+                  const lc = c < 7 ? c : c - (n - 7);
+                  on = lr === 0 || lr === 6 || lc === 0 || lc === 6 || (lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4);
+                } else {
+                  const bit = Math.imul(h ^ (r * 31 + c * 17), 2654435761) >>> 0;
+                  on = (bit & 1) === 1;
+                }
+                if (on) cells.push(`<rect x="${c * 3}" y="${r * 3}" width="3" height="3" fill="#111827"/>`);
+              }
+            }
+            return `<svg width="63" height="63" viewBox="0 0 63 63" xmlns="http://www.w3.org/2000/svg" style="border: 1px solid #cbd5e1; padding: 2px; background: #fff;">${cells.join('')}</svg>`;
+          })()}
+          <div>
+            <div style="font-size: 11.5px; color: #334155;">Fiscal Control Unit Ref: <strong>${escapeHtml(record.etims_cu_no)}</strong></div>
+            ${record.einvoice_qr_url ? `<div style="font-size: 9.5px; color: #64748b; word-break: break-all; max-width: 270px; margin-top: 2px;">${escapeHtml(record.einvoice_qr_url)}</div>` : ''}
+          </div>
+        </div>` : ''}
       </div>
       <div style="width: 280px;">
         <table class="o_total_table table table-borderless">
           <tbody>
+            ${taxNum > 0 ? `
+            <tr>
+              <td>Untaxed Amount</td>
+              <td class="text-end">${curr}${untaxedNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            </tr>
+            <tr>
+              <td>Taxes</td>
+              <td class="text-end">${curr}${taxNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            </tr>
+            ` : ''}
             <tr class="fw-bold">
               <td>Total</td>
               <td class="text-end fw-bold">${curr}${totalNum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
@@ -574,6 +619,100 @@ export function renderCourseEnrollmentReport(record: Record<string, any>, compan
 }
 
 /** 5. Student Attendance Summary (Attendance_Summary_-_Emma_J_Parker.pdf) */
+export function renderMonthlyAttendanceMatrixReport(record: Record<string, any>, company: CompanyInfo): string {
+  const m = record._monthly_matrix || {};
+  const monthLabel = String(m.month || new Date().toISOString().slice(0, 7));
+  const streamName = String(m.streamName || record.display_name || record.name || 'Stream');
+  const courseName = String(m.courseName || record.course_id__label || '');
+  const classTeacher = String(m.classTeacher || record.class_teacher_id__label || 'Unassigned');
+  const dates: string[] = Array.isArray(m.dates) ? m.dates : [];
+  const rows: any[] = Array.isArray(m.rows) ? m.rows : [];
+  const dailyTotals: Record<string, { boys: number; girls: number; total: number }> = m.dailyTotals || {};
+
+  const headerCells = dates.map((d) => `<th style="text-align:center;font-size:10px;padding:4px 3px;">${escapeHtml(d.slice(8, 10))}</th>`).join('');
+  const bodyRows = rows.length === 0
+    ? `<tr><td colspan="${dates.length + 5}" style="text-align:center;padding:12px;color:#64748b;">No attendance records for ${escapeHtml(monthLabel)}.</td></tr>`
+    : rows.map((row, idx) => {
+        const dayCells = dates.map((d) => {
+          const code = row.days?.[d] || '—';
+          const color = code === 'P' ? '#047857' : code === 'A' ? '#be123c' : code === 'L' ? '#0369a1' : code === 'E' ? '#b45309' : '#94a3b8';
+          return `<td style="text-align:center;font-weight:600;font-size:10px;padding:4px 3px;color:${color};">${escapeHtml(code)}</td>`;
+        }).join('');
+        return `
+          <tr>
+            <td style="font-size:11px;padding:4px 6px;">${idx + 1}</td>
+            <td style="font-size:11px;padding:4px 6px;font-weight:600;">${escapeHtml(row.name)}</td>
+            <td style="font-size:10px;padding:4px 6px;color:#475569;">${escapeHtml(row.gr_no || '')}</td>
+            <td style="text-align:center;font-size:10px;padding:4px 4px;text-transform:uppercase;">${escapeHtml(row.gender || '')}</td>
+            ${dayCells}
+            <td style="text-align:right;font-weight:700;font-size:11px;padding:4px 6px;">${row.pct ?? 100}%</td>
+          </tr>
+        `;
+      }).join('');
+
+  const boysRow = dates.map((d) => `<td style="text-align:center;font-size:10px;padding:4px 3px;">${dailyTotals[d]?.boys ?? 0}</td>`).join('');
+  const girlsRow = dates.map((d) => `<td style="text-align:center;font-size:10px;padding:4px 3px;">${dailyTotals[d]?.girls ?? 0}</td>`).join('');
+  const totalRow = dates.map((d) => `<td style="text-align:center;font-weight:700;font-size:10px;padding:4px 3px;">${dailyTotals[d]?.total ?? 0}</td>`).join('');
+
+  const contentHtml = `
+    <h2 style="margin-bottom:4px;">Monthly Class Attendance Register</h2>
+    <div style="font-size:12px;color:#475569;margin-bottom:14px;">
+      <strong>Stream:</strong> ${escapeHtml(streamName)}
+      ${courseName ? ` &nbsp;|&nbsp; <strong>Year Group / Course:</strong> ${escapeHtml(courseName)}` : ''}
+      &nbsp;|&nbsp; <strong>Class Teacher:</strong> ${escapeHtml(classTeacher)}
+      &nbsp;|&nbsp; <strong>Month:</strong> ${escapeHtml(monthLabel)}
+    </div>
+
+    <table class="table o_main_table" style="border:1px solid #cbd5e1;border-collapse:collapse;width:100%;">
+      <thead>
+        <tr style="background:#f8fafc;border-bottom:1px solid #cbd5e1;">
+          <th style="font-size:11px;padding:5px 6px;text-align:left;">#</th>
+          <th style="font-size:11px;padding:5px 6px;text-align:left;">Learner Name</th>
+          <th style="font-size:11px;padding:5px 6px;text-align:left;">Adm No</th>
+          <th style="font-size:11px;padding:5px 4px;text-align:center;">Sex</th>
+          ${headerCells}
+          <th style="font-size:11px;padding:5px 6px;text-align:right;">Att %</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${bodyRows}
+        ${dates.length > 0 ? `
+          <tr style="background:#f8fafc;border-top:1px solid #cbd5e1;">
+            <td colspan="4" style="font-size:10.5px;font-weight:600;padding:4px 6px;">Daily Present — Boys</td>
+            ${boysRow}
+            <td></td>
+          </tr>
+          <tr style="background:#f8fafc;">
+            <td colspan="4" style="font-size:10.5px;font-weight:600;padding:4px 6px;">Daily Present — Girls</td>
+            ${girlsRow}
+            <td></td>
+          </tr>
+          <tr style="background:#f1f5f9;border-top:1px solid #cbd5e1;">
+            <td colspan="4" style="font-size:11px;font-weight:700;padding:5px 6px;">Total Present / Late</td>
+            ${totalRow}
+            <td></td>
+          </tr>
+        ` : ''}
+      </tbody>
+    </table>
+
+    <div style="margin-top:14px;font-size:10.5px;color:#475569;">
+      <strong>Legend:</strong> P = Present &nbsp;|&nbsp; L = Late &nbsp;|&nbsp; E = Absent (Excused / Leave) &nbsp;|&nbsp; A = Absent (Unexcused)
+    </div>
+
+    <div style="margin-top:32px;display:flex;justify-content:space-between;gap:16px;font-size:11px;color:#334155;white-space:nowrap;">
+      <div>Class Teacher: ___________________ &nbsp; Date: __________</div>
+      <div>Principal / Head: ___________________ &nbsp; Date: __________</div>
+    </div>
+  `;
+
+  return renderExternalLayout({
+    company,
+    title: `Monthly Attendance Register — ${streamName} (${monthLabel})`,
+    contentHtml,
+  });
+}
+
 export function renderAttendanceSummaryReport(record: Record<string, any>, company: CompanyInfo): string {
   const name = record.display_name || record.name || [record.first_name, record.last_name].filter(Boolean).join(' ') || `Student #${record.id}`;
   const lines: any[] = Array.isArray(record._attendance_lines) && record._attendance_lines.length > 0
@@ -946,7 +1085,110 @@ export function renderTabularSummaryReport(opts: {
   });
 }
 
-/** 13. Generic fallback for other models */
+/** 13. Consolidated Student Running Fee Statement */
+export function renderStudentFeeStatementReport(record: Record<string, any>, company: CompanyInfo): string {
+  const st = record._student_statement || { rows: [], totalBilled: 0, totalCredited: 0, closingBalance: 0, currency: company.currency || 'KES' };
+  const curr = `${st.currency || company.currency || 'KES'} `;
+  const fmt = (n: number) => `${curr}${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const stuName = st.student?.name || record.display_name || 'Student';
+
+  const contentHtml = `
+    <h2>Student Running Fee Statement</h2>
+    <div class="row mb-4" id="informations">
+      <div class="col-4"><strong>Student</strong><div>${escapeHtml(stuName)} (${escapeHtml(st.student?.gr_no || record.gr_no || '')})</div></div>
+      <div class="col-4"><strong>Year Group / Stream</strong><div>${escapeHtml(st.student?.course || record.course_id__label || '-')} ${st.student?.batch ? `/ ${escapeHtml(st.student.batch)}` : ''}</div></div>
+      <div class="col-4"><strong>Statement Date</strong><div>${new Date().toISOString().slice(0, 10)}</div></div>
+    </div>
+    <table class="table o_main_table table-borderless mb-0">
+      <thead>
+        <tr>
+          <th class="text-start">Date</th>
+          <th class="text-start">Reference</th>
+          <th class="text-start">Type</th>
+          <th class="text-start">Description</th>
+          <th class="text-end">Billed (Dr)</th>
+          <th class="text-end">Paid / Credit (Cr)</th>
+          <th class="text-end">Running Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${(st.rows || []).map((r: any) => `
+          <tr>
+            <td class="text-start">${escapeHtml(r.date)}</td>
+            <td class="text-start" style="font-family: monospace;">${escapeHtml(r.ref)}</td>
+            <td class="text-start">${escapeHtml(r.type)}</td>
+            <td class="text-start">${escapeHtml(r.description)}</td>
+            <td class="text-end">${r.debit ? fmt(r.debit) : '-'}</td>
+            <td class="text-end">${r.credit ? fmt(r.credit) : '-'}</td>
+            <td class="text-end fw-bold">${fmt(r.balance)}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>
+    <div style="display: flex; justify-content: flex-end; margin-top: 18px;">
+      <div style="width: 300px;">
+        <table class="o_total_table table table-borderless">
+          <tbody>
+            <tr><td>Total Billed</td><td class="text-end">${fmt(st.totalBilled)}</td></tr>
+            <tr><td>Total Payments & Credits</td><td class="text-end">${fmt(st.totalCredited)}</td></tr>
+            <tr class="fw-bold" style="font-size: 14px;"><td>Closing Balance Due</td><td class="text-end fw-bold">${fmt(st.closingBalance)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  return renderExternalLayout({
+    company,
+    title: `Fee Statement — ${stuName}`,
+    contentHtml,
+  });
+}
+
+/** 14. Official Employee Payslip PDF */
+export function renderPayslipReport(record: Record<string, any>, company: CompanyInfo): string {
+  const curr = `${company.currency || 'KES'} `;
+  const fmt = (n: number) => `${curr}${Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const empName = record.employee_id__label || record.name || 'Employee';
+
+  const contentHtml = `
+    <h2>Salary Slip — ${escapeHtml(record.number || record.name || '')}</h2>
+    <div class="row mb-4" id="informations">
+      <div class="col-4"><strong>Employee</strong><div>${escapeHtml(empName)}</div></div>
+      <div class="col-4"><strong>Pay Period</strong><div>${escapeHtml(record.date_from || '')} to ${escapeHtml(record.date_to || '')}</div></div>
+      <div class="col-4"><strong>Disbursement</strong><div>${escapeHtml(record.bank_name || record.payment_method || 'Bank Transfer')} ${record.bank_account_no ? `(${escapeHtml(record.bank_account_no)})` : ''}</div></div>
+    </div>
+    <table class="table o_main_table table-borderless mb-0">
+      <thead>
+        <tr>
+          <th class="text-start">Component</th>
+          <th class="text-start">Category</th>
+          <th class="text-end">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>Basic Salary</td><td>Earnings</td><td class="text-end">${fmt(record.basic_wage)}</td></tr>
+        <tr><td>Allowances</td><td>Earnings</td><td class="text-end">${fmt(record.allowances)}</td></tr>
+        <tr class="fw-bold"><td>Gross Salary</td><td>Subtotal</td><td class="text-end fw-bold">${fmt(record.gross_wage)}</td></tr>
+        <tr><td>Income Tax / PAYE</td><td>Statutory Deduction</td><td class="text-end">-${fmt(record.paye)}</td></tr>
+        <tr><td>Social Security / NSSF</td><td>Statutory Deduction</td><td class="text-end">-${fmt(record.nssf)}</td></tr>
+        <tr><td>Health Insurance / SHIF</td><td>Statutory Deduction</td><td class="text-end">-${fmt(record.nhif)}</td></tr>
+        ${Number(record.housing_levy || 0) > 0 ? `<tr><td>Statutory Levy / AHL</td><td>Statutory Deduction</td><td class="text-end">-${fmt(record.housing_levy)}</td></tr>` : ''}
+        ${Number(record.other_deductions || 0) > 0 ? `<tr><td>Other Deductions</td><td>Deduction</td><td class="text-end">-${fmt(record.other_deductions)}</td></tr>` : ''}
+        <tr><td>Total Deductions</td><td>Subtotal</td><td class="text-end">-${fmt(record.total_deductions)}</td></tr>
+        <tr class="fw-bold" style="font-size: 14px;"><td>Net Salary Payable</td><td>Net Pay</td><td class="text-end fw-bold">${fmt(record.net_wage)}</td></tr>
+      </tbody>
+    </table>
+  `;
+
+  return renderExternalLayout({
+    company,
+    title: `Payslip — ${empName}`,
+    contentHtml,
+  });
+}
+
+/** 15. Generic fallback for other models */
 export function renderGenericReport(report: { name: string; id: string }, record: Record<string, any>, company: CompanyInfo): string {
   const title = `${report.name} — #${record.id}`;
   const keys = Object.keys(record).filter((k) => !k.startsWith('create_') && !k.startsWith('write_') && !k.startsWith('_') && k !== 'company_id');

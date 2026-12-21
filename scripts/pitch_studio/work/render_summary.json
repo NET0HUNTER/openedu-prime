@@ -1,0 +1,493 @@
+[
+  {
+    "id": "master",
+    "title": "Master Executive Pitch",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\00_SabiEdu_Master_Executive_Pitch.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\00_SabiEdu_Master_Executive_Pitch.srt",
+    "totalDurSec": 462.15999999999997,
+    "chapterMarks": [
+      {
+        "id": "00_intro",
+        "startSec": 0,
+        "durSec": 12.48
+      },
+      {
+        "id": "p01_title",
+        "startSec": 12.48,
+        "durSec": 7.498
+      },
+      {
+        "id": "p01_s1_apps",
+        "startSec": 19.978,
+        "durSec": 13.84
+      },
+      {
+        "id": "p01_s2_admissions",
+        "startSec": 33.818,
+        "durSec": 12.84
+      },
+      {
+        "id": "p01_s3_student_360",
+        "startSec": 46.658,
+        "durSec": 12
+      },
+      {
+        "id": "p01_s4_multicampus_onboarding",
+        "startSec": 58.658,
+        "durSec": 10.68
+      },
+      {
+        "id": "p02_title",
+        "startSec": 69.338,
+        "durSec": 7.08
+      },
+      {
+        "id": "p02_s1_lms_chapters",
+        "startSec": 76.41799999999999,
+        "durSec": 13.042
+      },
+      {
+        "id": "p02_s2_lms_player",
+        "startSec": 89.46,
+        "durSec": 12.85
+      },
+      {
+        "id": "p02_s3_timetable",
+        "startSec": 102.30999999999999,
+        "durSec": 10.378
+      },
+      {
+        "id": "p02_s4_attendance_assignments",
+        "startSec": 112.68799999999999,
+        "durSec": 11.242
+      },
+      {
+        "id": "p03_title",
+        "startSec": 123.92999999999999,
+        "durSec": 8.16
+      },
+      {
+        "id": "p03_s1_exams",
+        "startSec": 132.09,
+        "durSec": 12.01
+      },
+      {
+        "id": "p03_s2_gradebook",
+        "startSec": 144.1,
+        "durSec": 10.92
+      },
+      {
+        "id": "p03_s3_quiz",
+        "startSec": 155.01999999999998,
+        "durSec": 10.72
+      },
+      {
+        "id": "p03_s4_omr_thesis",
+        "startSec": 165.73999999999998,
+        "durSec": 11.68
+      },
+      {
+        "id": "p04_title",
+        "startSec": 177.42,
+        "durSec": 8.05
+      },
+      {
+        "id": "p04_s1_fees_plan",
+        "startSec": 185.47,
+        "durSec": 11.098
+      },
+      {
+        "id": "p04_s2_invoices_mpesa",
+        "startSec": 196.568,
+        "durSec": 12.76
+      },
+      {
+        "id": "p04_s3_crm_sales",
+        "startSec": 209.328,
+        "durSec": 10.93
+      },
+      {
+        "id": "p04_s4_stores_approvals",
+        "startSec": 220.258,
+        "durSec": 10.24
+      },
+      {
+        "id": "p05_title",
+        "startSec": 230.49800000000002,
+        "durSec": 7.282
+      },
+      {
+        "id": "p05_s1_hr_directory",
+        "startSec": 237.78000000000003,
+        "durSec": 11.88
+      },
+      {
+        "id": "p05_s2_simon_payslip",
+        "startSec": 249.66000000000003,
+        "durSec": 12.52
+      },
+      {
+        "id": "p05_s3_simon_leave",
+        "startSec": 262.18,
+        "durSec": 9.49
+      },
+      {
+        "id": "p05_s4_simon_helpdesk",
+        "startSec": 271.67,
+        "durSec": 11.338
+      },
+      {
+        "id": "p06_title",
+        "startSec": 283.00800000000004,
+        "durSec": 8.602
+      },
+      {
+        "id": "p06_s1_fleet_transport",
+        "startSec": 291.61,
+        "durSec": 12.37
+      },
+      {
+        "id": "p06_s2_library",
+        "startSec": 303.98,
+        "durSec": 10.402
+      },
+      {
+        "id": "p06_s3_digital_library",
+        "startSec": 314.382,
+        "durSec": 10.68
+      },
+      {
+        "id": "p06_s4_campus_events_alumni",
+        "startSec": 325.062,
+        "durSec": 10.378
+      },
+      {
+        "id": "p07_title",
+        "startSec": 335.44,
+        "durSec": 8.28
+      },
+      {
+        "id": "p07_s1_website",
+        "startSec": 343.71999999999997,
+        "durSec": 12.84
+      },
+      {
+        "id": "p07_s2_student_portal",
+        "startSec": 356.55999999999995,
+        "durSec": 11.52
+      },
+      {
+        "id": "p07_s3_whatsapp",
+        "startSec": 368.0799999999999,
+        "durSec": 11.16
+      },
+      {
+        "id": "p07_s4_comms_outreach",
+        "startSec": 379.23999999999995,
+        "durSec": 12.082
+      },
+      {
+        "id": "p08_title",
+        "startSec": 391.32199999999995,
+        "durSec": 8.41
+      },
+      {
+        "id": "p08_s1_kpi_dashboard",
+        "startSec": 399.73199999999997,
+        "durSec": 14.2
+      },
+      {
+        "id": "p08_s2_docs_esign",
+        "startSec": 413.93199999999996,
+        "durSec": 10.92
+      },
+      {
+        "id": "p08_s3_ai_playground",
+        "startSec": 424.852,
+        "durSec": 11.68
+      },
+      {
+        "id": "p08_s4_rbac_settings",
+        "startSec": 436.532,
+        "durSec": 11.65
+      },
+      {
+        "id": "99_outro",
+        "startSec": 448.18199999999996,
+        "durSec": 13.978
+      }
+    ]
+  },
+  {
+    "id": "p01",
+    "title": "Multi-Campus Command, Admissions & SIS",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\01_Multi_Campus_Admissions_SIS.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\01_Multi_Campus_Admissions_SIS.srt",
+    "totalDurSec": 56.858,
+    "chapterMarks": [
+      {
+        "id": "p01_title",
+        "startSec": 0,
+        "durSec": 7.498
+      },
+      {
+        "id": "p01_s1_apps",
+        "startSec": 7.498,
+        "durSec": 13.84
+      },
+      {
+        "id": "p01_s2_admissions",
+        "startSec": 21.338,
+        "durSec": 12.84
+      },
+      {
+        "id": "p01_s3_student_360",
+        "startSec": 34.178,
+        "durSec": 12
+      },
+      {
+        "id": "p01_s4_multicampus_onboarding",
+        "startSec": 46.178,
+        "durSec": 10.68
+      }
+    ]
+  },
+  {
+    "id": "p02",
+    "title": "Modern LMS, Timetable, Attendance & Classroom Delivery",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\02_LMS_Timetable_Attendance_Classroom.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\02_LMS_Timetable_Attendance_Classroom.srt",
+    "totalDurSec": 54.592,
+    "chapterMarks": [
+      {
+        "id": "p02_title",
+        "startSec": 0,
+        "durSec": 7.08
+      },
+      {
+        "id": "p02_s1_lms_chapters",
+        "startSec": 7.08,
+        "durSec": 13.042
+      },
+      {
+        "id": "p02_s2_lms_player",
+        "startSec": 20.122,
+        "durSec": 12.85
+      },
+      {
+        "id": "p02_s3_timetable",
+        "startSec": 32.972,
+        "durSec": 10.378
+      },
+      {
+        "id": "p02_s4_attendance_assignments",
+        "startSec": 43.35,
+        "durSec": 11.242
+      }
+    ]
+  },
+  {
+    "id": "p03",
+    "title": "Examinations, OMR, Auto-Graded Quizzes & Gradebook",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\03_Exams_OMR_Quizzes_Gradebook.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\03_Exams_OMR_Quizzes_Gradebook.srt",
+    "totalDurSec": 53.49,
+    "chapterMarks": [
+      {
+        "id": "p03_title",
+        "startSec": 0,
+        "durSec": 8.16
+      },
+      {
+        "id": "p03_s1_exams",
+        "startSec": 8.16,
+        "durSec": 12.01
+      },
+      {
+        "id": "p03_s2_gradebook",
+        "startSec": 20.17,
+        "durSec": 10.92
+      },
+      {
+        "id": "p03_s3_quiz",
+        "startSec": 31.090000000000003,
+        "durSec": 10.72
+      },
+      {
+        "id": "p03_s4_omr_thesis",
+        "startSec": 41.81,
+        "durSec": 11.68
+      }
+    ]
+  },
+  {
+    "id": "p04",
+    "title": "Fees Collection, M-Pesa, Accounting & Procurement",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\04_Fees_MPesa_Accounting_Procurement.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\04_Fees_MPesa_Accounting_Procurement.srt",
+    "totalDurSec": 53.078,
+    "chapterMarks": [
+      {
+        "id": "p04_title",
+        "startSec": 0,
+        "durSec": 8.05
+      },
+      {
+        "id": "p04_s1_fees_plan",
+        "startSec": 8.05,
+        "durSec": 11.098
+      },
+      {
+        "id": "p04_s2_invoices_mpesa",
+        "startSec": 19.148000000000003,
+        "durSec": 12.76
+      },
+      {
+        "id": "p04_s3_crm_sales",
+        "startSec": 31.908,
+        "durSec": 10.93
+      },
+      {
+        "id": "p04_s4_stores_approvals",
+        "startSec": 42.838,
+        "durSec": 10.24
+      }
+    ]
+  },
+  {
+    "id": "p05",
+    "title": "HR, Kenyan Payroll & Teacher Self-Service Privacy",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\05_HR_Payroll_Teacher_Self_Service.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\05_HR_Payroll_Teacher_Self_Service.srt",
+    "totalDurSec": 52.51,
+    "chapterMarks": [
+      {
+        "id": "p05_title",
+        "startSec": 0,
+        "durSec": 7.282
+      },
+      {
+        "id": "p05_s1_hr_directory",
+        "startSec": 7.282,
+        "durSec": 11.88
+      },
+      {
+        "id": "p05_s2_simon_payslip",
+        "startSec": 19.162,
+        "durSec": 12.52
+      },
+      {
+        "id": "p05_s3_simon_leave",
+        "startSec": 31.682,
+        "durSec": 9.49
+      },
+      {
+        "id": "p05_s4_simon_helpdesk",
+        "startSec": 41.172,
+        "durSec": 11.338
+      }
+    ]
+  },
+  {
+    "id": "p06",
+    "title": "Campus Life: Transport, Fleet, Library, Events & Alumni",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\06_Campus_Transport_Fleet_Library_Alumni.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\06_Campus_Transport_Fleet_Library_Alumni.srt",
+    "totalDurSec": 52.432,
+    "chapterMarks": [
+      {
+        "id": "p06_title",
+        "startSec": 0,
+        "durSec": 8.602
+      },
+      {
+        "id": "p06_s1_fleet_transport",
+        "startSec": 8.602,
+        "durSec": 12.37
+      },
+      {
+        "id": "p06_s2_library",
+        "startSec": 20.972,
+        "durSec": 10.402
+      },
+      {
+        "id": "p06_s3_digital_library",
+        "startSec": 31.374000000000002,
+        "durSec": 10.68
+      },
+      {
+        "id": "p06_s4_campus_events_alumni",
+        "startSec": 42.054,
+        "durSec": 10.378
+      }
+    ]
+  },
+  {
+    "id": "p07",
+    "title": "Portals, Website, WhatsApp & Omnichannel Comms",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\07_Portals_Website_WhatsApp_Comms.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\07_Portals_Website_WhatsApp_Comms.srt",
+    "totalDurSec": 55.882,
+    "chapterMarks": [
+      {
+        "id": "p07_title",
+        "startSec": 0,
+        "durSec": 8.28
+      },
+      {
+        "id": "p07_s1_website",
+        "startSec": 8.28,
+        "durSec": 12.84
+      },
+      {
+        "id": "p07_s2_student_portal",
+        "startSec": 21.119999999999997,
+        "durSec": 11.52
+      },
+      {
+        "id": "p07_s3_whatsapp",
+        "startSec": 32.64,
+        "durSec": 11.16
+      },
+      {
+        "id": "p07_s4_comms_outreach",
+        "startSec": 43.8,
+        "durSec": 12.082
+      }
+    ]
+  },
+  {
+    "id": "p08",
+    "title": "Executive KPIs, AI Agents, Documents, E-Sign & RBAC",
+    "mp4Path": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\08_Executive_KPIs_AI_Documents_RBAC.mp4",
+    "srtPath": "C:\\Users\\Yankees\\Downloads\\school-erp\\pitch_videos\\08_Executive_KPIs_AI_Documents_RBAC.srt",
+    "totalDurSec": 56.86,
+    "chapterMarks": [
+      {
+        "id": "p08_title",
+        "startSec": 0,
+        "durSec": 8.41
+      },
+      {
+        "id": "p08_s1_kpi_dashboard",
+        "startSec": 8.41,
+        "durSec": 14.2
+      },
+      {
+        "id": "p08_s2_docs_esign",
+        "startSec": 22.61,
+        "durSec": 10.92
+      },
+      {
+        "id": "p08_s3_ai_playground",
+        "startSec": 33.53,
+        "durSec": 11.68
+      },
+      {
+        "id": "p08_s4_rbac_settings",
+        "startSec": 45.21,
+        "durSec": 11.65
+      }
+    ]
+  }
+]

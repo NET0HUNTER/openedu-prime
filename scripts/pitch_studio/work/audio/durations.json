@@ -1,0 +1,946 @@
+{
+  "p01_title": {
+    "durationSec": 6.648,
+    "mp3File": "p01_title.mp3",
+    "wordCount": 10,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.824,
+        "text": "Pillar one: Multi-Campus Command, Digital Admissions,"
+      },
+      {
+        "start": 3.824,
+        "end": 5.981,
+        "text": "and Student Information Systems."
+      }
+    ]
+  },
+  "p01_s1_apps": {
+    "durationSec": 12.984,
+    "mp3File": "p01_s1_apps.mp3",
+    "wordCount": 33,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 1.516,
+        "text": "Welcome to SabiEdu."
+      },
+      {
+        "start": 2.284,
+        "end": 4.231,
+        "text": "Every campus in your school group\u2014"
+      },
+      {
+        "start": 4.231,
+        "end": 7.861,
+        "text": "from Nursery and Primary in Nairobi to Senior High and Mombasa\u2014"
+      },
+      {
+        "start": 7.861,
+        "end": 11.166,
+        "text": "runs inside fifty-three connected modules with instant campus"
+      },
+      {
+        "start": 11.166,
+        "end": 12.397,
+        "text": "switching at the top."
+      }
+    ]
+  },
+  "p01_s2_admissions": {
+    "durationSec": 11.976,
+    "mp3File": "p01_s2_admissions.mp3",
+    "wordCount": 26,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.908,
+        "text": "In Admissions, directors see every family inquiry move seamlessly"
+      },
+      {
+        "start": 3.908,
+        "end": 7.009,
+        "text": "from application and document verification through interview to"
+      },
+      {
+        "start": 7.009,
+        "end": 11.366,
+        "text": "final enrollment\u2014 zero lost forms and instant seat forecasting."
+      }
+    ]
+  },
+  "p01_s3_student_360": {
+    "durationSec": 11.136,
+    "mp3File": "p01_s3_student_360.mp3",
+    "wordCount": 22,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.992,
+        "text": "Open any learner profile and principals immediately access grades,"
+      },
+      {
+        "start": 3.992,
+        "end": 7.226,
+        "text": "attendance history, fees status, infirmary notes,"
+      },
+      {
+        "start": 7.226,
+        "end": 10.476,
+        "text": "and parent contacts without hunting across spreadsheets."
+      }
+    ]
+  },
+  "p01_s4_multicampus_onboarding": {
+    "durationSec": 9.816,
+    "mp3File": "p01_s4_multicampus_onboarding.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.099,
+        "end": 2.827,
+        "text": "Each campus keeps its own academic branding,"
+      },
+      {
+        "start": 2.827,
+        "end": 6.481,
+        "text": "fee prefix, and onboarding checklist, while directors oversee the"
+      },
+      {
+        "start": 6.481,
+        "end": 9.191,
+        "text": "entire group from one unified command centre."
+      }
+    ]
+  },
+  "00_intro": {
+    "durationSec": 11.616,
+    "mp3File": "00_intro.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.634,
+        "text": "Jambo, and welcome to SabiEdu\u2014"
+      },
+      {
+        "start": 2.634,
+        "end": 5.927,
+        "text": "the enterprise fifty-three-module school ERP engineered for"
+      },
+      {
+        "start": 5.927,
+        "end": 8.836,
+        "text": "ambitious Kenyan school directors, principals,"
+      },
+      {
+        "start": 8.836,
+        "end": 10.969,
+        "text": "and multi-campus institutions."
+      }
+    ]
+  },
+  "p02_title": {
+    "durationSec": 6.216,
+    "mp3File": "p02_title.mp3",
+    "wordCount": 10,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.283,
+        "text": "Pillar two: Modern e-Learning, Smart Timetables,"
+      },
+      {
+        "start": 3.283,
+        "end": 5.572,
+        "text": "Class Attendance, and Assignments."
+      }
+    ]
+  },
+  "p02_s1_lms_chapters": {
+    "durationSec": 12.192,
+    "mp3File": "p02_s1_lms_chapters.mp3",
+    "wordCount": 28,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.225,
+        "text": "Inside the Learning Management System,"
+      },
+      {
+        "start": 2.225,
+        "end": 5.567,
+        "text": "teachers organize courses into clean chapters combining embedded"
+      },
+      {
+        "start": 5.567,
+        "end": 9.233,
+        "text": "videos, revision PDF booklets, rich reading notes,"
+      },
+      {
+        "start": 9.233,
+        "end": 11.57,
+        "text": "and unit quizzes in exact sequence."
+      }
+    ]
+  },
+  "p02_s2_lms_player": {
+    "durationSec": 12.0,
+    "mp3File": "p02_s2_lms_player.mp3",
+    "wordCount": 27,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.247,
+        "text": "Learners open a distraction-free course player showing chapter"
+      },
+      {
+        "start": 3.247,
+        "end": 6.312,
+        "text": "progress counters, ad-free embedded video lessons,"
+      },
+      {
+        "start": 6.312,
+        "end": 10.471,
+        "text": "revision PDF booklets, and interactive unit quizzes right inside"
+      },
+      {
+        "start": 10.471,
+        "end": 11.39,
+        "text": "their browser."
+      }
+    ]
+  },
+  "p02_s3_timetable": {
+    "durationSec": 9.528,
+    "mp3File": "p02_s3_timetable.mp3",
+    "wordCount": 21,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.055,
+        "text": "Smart timetables keep every teacher, stream,"
+      },
+      {
+        "start": 3.055,
+        "end": 5.351,
+        "text": "and science lab free of double-bookings,"
+      },
+      {
+        "start": 5.351,
+        "end": 8.079,
+        "text": "syncing automatically with the school calendar and teacher"
+      },
+      {
+        "start": 8.079,
+        "end": 8.902,
+        "text": "portals."
+      }
+    ]
+  },
+  "p02_s4_attendance_assignments": {
+    "durationSec": 10.392,
+    "mp3File": "p02_s4_attendance_assignments.mp3",
+    "wordCount": 22,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.608,
+        "text": "Teachers mark daily class attendance in seconds and issue graded"
+      },
+      {
+        "start": 3.608,
+        "end": 6.012,
+        "text": "assignments with live submission deadlines\u2014"
+      },
+      {
+        "start": 6.012,
+        "end": 9.695,
+        "text": "giving principals immediate visibility into learner engagement."
+      }
+    ]
+  },
+  "p03_title": {
+    "durationSec": 7.296,
+    "mp3File": "p03_title.mp3",
+    "wordCount": 13,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.463,
+        "text": "Pillar three: Examinations, Automated Gradebooks,"
+      },
+      {
+        "start": 3.463,
+        "end": 6.654,
+        "text": "Online Quizzes, OMR, and Research Theses."
+      }
+    ]
+  },
+  "p03_s1_exams": {
+    "durationSec": 11.16,
+    "mp3File": "p03_s1_exams.mp3",
+    "wordCount": 21,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.043,
+        "text": "Managing term examinations becomes effortless\u2014"
+      },
+      {
+        "start": 3.043,
+        "end": 6.132,
+        "text": "coordinate exam sessions, examination rooms,"
+      },
+      {
+        "start": 6.132,
+        "end": 9.677,
+        "text": "candidate roll numbers, and subject mark sheets with full audit"
+      },
+      {
+        "start": 9.677,
+        "end": 10.488,
+        "text": "accuracy."
+      }
+    ]
+  },
+  "p03_s2_gradebook": {
+    "durationSec": 10.056,
+    "mp3File": "p03_s2_gradebook.mp3",
+    "wordCount": 19,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.103,
+        "text": "Our Grade Book combines coursework, practicals,"
+      },
+      {
+        "start": 3.103,
+        "end": 6.721,
+        "text": "and final exams automatically using your chosen grading scale\u2014"
+      },
+      {
+        "start": 6.721,
+        "end": 9.407,
+        "text": "eliminating end-of-term spreadsheet headaches."
+      }
+    ]
+  },
+  "p03_s3_quiz": {
+    "durationSec": 9.864,
+    "mp3File": "p03_s3_quiz.mp3",
+    "wordCount": 25,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.608,
+        "text": "Online quizzes grade multiple-choice and numeric answers securely"
+      },
+      {
+        "start": 3.608,
+        "end": 4.353,
+        "text": "on the server\u2014"
+      },
+      {
+        "start": 4.353,
+        "end": 6.516,
+        "text": "never exposing answer keys to learners\u2014"
+      },
+      {
+        "start": 6.516,
+        "end": 9.226,
+        "text": "while routing written essays directly to the teacher."
+      }
+    ]
+  },
+  "p03_s4_omr_thesis": {
+    "durationSec": 10.824,
+    "mp3File": "p03_s4_omr_thesis.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 4.449,
+        "text": "Rounding out assessments, SabiEdu supports rapid OMR answer-sheet"
+      },
+      {
+        "start": 4.449,
+        "end": 7.826,
+        "text": "evaluation alongside structured supervisor milestones for senior"
+      },
+      {
+        "start": 7.826,
+        "end": 10.2,
+        "text": "research projects and extended essays."
+      }
+    ]
+  },
+  "p04_title": {
+    "durationSec": 7.2,
+    "mp3File": "p04_title.mp3",
+    "wordCount": 13,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.79,
+        "text": "Pillar four: School Fees in Kenyan Shillings,"
+      },
+      {
+        "start": 2.79,
+        "end": 6.57,
+        "text": "M-Pesa Collections, Accounting, and Procurement Controls."
+      }
+    ]
+  },
+  "p04_s1_fees_plan": {
+    "durationSec": 10.248,
+    "mp3File": "p04_s1_fees_plan.mp3",
+    "wordCount": 21,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.608,
+        "text": "Financial integrity starts with structured termly fee plans in"
+      },
+      {
+        "start": 3.608,
+        "end": 6.697,
+        "text": "Kenyan Shillings\u2014 combining tuition, transport,"
+      },
+      {
+        "start": 6.697,
+        "end": 9.611,
+        "text": "and co-curricular charges automatically per year group."
+      }
+    ]
+  },
+  "p04_s2_invoices_mpesa": {
+    "durationSec": 11.904,
+    "mp3File": "p04_s2_invoices_mpesa.mp3",
+    "wordCount": 29,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 4.521,
+        "text": "Every invoice links straight to M-Pesa STK Push and bank journals."
+      },
+      {
+        "start": 5.276,
+        "end": 7.909,
+        "text": "When a parent pays from their phone, the receipt,"
+      },
+      {
+        "start": 7.909,
+        "end": 11.268,
+        "text": "student balance, and general ledger update immediately."
+      }
+    ]
+  },
+  "p04_s3_crm_sales": {
+    "durationSec": 10.08,
+    "mp3File": "p04_s3_crm_sales.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 4.112,
+        "text": "Meanwhile, Admissions CRM ensures every parent tour and sibling"
+      },
+      {
+        "start": 4.112,
+        "end": 7.406,
+        "text": "inquiry receives timely follow-up, alongside full bookshop and"
+      },
+      {
+        "start": 7.406,
+        "end": 9.491,
+        "text": "school uniform sales invoicing."
+      }
+    ]
+  },
+  "p04_s4_stores_approvals": {
+    "durationSec": 9.384,
+    "mp3File": "p04_s4_stores_approvals.mp3",
+    "wordCount": 20,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.682,
+        "text": "Campus stores, vendor purchase orders,"
+      },
+      {
+        "start": 2.682,
+        "end": 6.036,
+        "text": "and multi-tier management approvals guarantee complete financial"
+      },
+      {
+        "start": 6.036,
+        "end": 8.77,
+        "text": "oversight before a single shilling leaves the school."
+      }
+    ]
+  },
+  "p05_title": {
+    "durationSec": 6.432,
+    "mp3File": "p05_title.mp3",
+    "wordCount": 10,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.742,
+        "text": "Pillar five: Human Resources, Payroll,"
+      },
+      {
+        "start": 2.742,
+        "end": 5.801,
+        "text": "Recruitment, and Confidential Staff Self-Service."
+      }
+    ]
+  },
+  "p05_s1_hr_directory": {
+    "durationSec": 11.016,
+    "mp3File": "p05_s1_hr_directory.mp3",
+    "wordCount": 25,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.632,
+        "text": "Your HR office manages every teacher and staff contract,"
+      },
+      {
+        "start": 3.632,
+        "end": 6.228,
+        "text": "public vacancy board, recruitment pipeline,"
+      },
+      {
+        "start": 6.48,
+        "end": 10.38,
+        "text": "and reimbursable expense claim across all campuses from one place."
+      }
+    ]
+  },
+  "p05_s2_simon_payslip": {
+    "durationSec": 11.664,
+    "mp3File": "p05_s2_simon_payslip.mp3",
+    "wordCount": 26,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.259,
+        "text": "Watch what happens when teacher Simon Njoroge signs in."
+      },
+      {
+        "start": 4.074,
+        "end": 7.656,
+        "text": "Strict record-level security ensures Simon can open his own"
+      },
+      {
+        "start": 7.656,
+        "end": 11.027,
+        "text": "monthly payslip, without ever seeing another colleague\u2019s salary."
+      }
+    ]
+  },
+  "p05_s3_simon_leave": {
+    "durationSec": 8.64,
+    "mp3File": "p05_s3_simon_leave.mp3",
+    "wordCount": 22,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.98,
+        "text": "From his own portal, any teacher requests medical or personal time"
+      },
+      {
+        "start": 3.98,
+        "end": 5.038,
+        "text": "off in seconds\u2014"
+      },
+      {
+        "start": 5.038,
+        "end": 8.036,
+        "text": "routing straight to the principal for one-click approval."
+      }
+    ]
+  },
+  "p05_s4_simon_helpdesk": {
+    "durationSec": 10.488,
+    "mp3File": "p05_s4_simon_helpdesk.mp3",
+    "wordCount": 25,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 4.317,
+        "text": "Even internal IT, facilities, and payroll support tickets remain"
+      },
+      {
+        "start": 4.317,
+        "end": 7.033,
+        "text": "strictly private to the staff member who raised them\u2014"
+      },
+      {
+        "start": 7.033,
+        "end": 9.815,
+        "text": "protecting staff trust across your institution."
+      }
+    ]
+  },
+  "p06_title": {
+    "durationSec": 7.752,
+    "mp3File": "p06_title.mp3",
+    "wordCount": 12,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.632,
+        "text": "Pillar six: Campus Operations, School Transport,"
+      },
+      {
+        "start": 3.632,
+        "end": 7.111,
+        "text": "Fleet Compliance, Libraries, Events, and Alumni."
+      }
+    ]
+  },
+  "p06_s1_fleet_transport": {
+    "durationSec": 11.52,
+    "mp3File": "p06_s1_fleet_transport.mp3",
+    "wordCount": 25,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.932,
+        "text": "For busy Kenyan school mornings, SabiEdu tracks every bus\u2014"
+      },
+      {
+        "start": 3.932,
+        "end": 6.54,
+        "text": "like Parklands Bus KDN 402A\u2014"
+      },
+      {
+        "start": 6.54,
+        "end": 9.293,
+        "text": "alongside route passes, service reminders,"
+      },
+      {
+        "start": 9.293,
+        "end": 10.885,
+        "text": "and vehicle compliance."
+      }
+    ]
+  },
+  "p06_s2_library": {
+    "durationSec": 9.552,
+    "mp3File": "p06_s2_library.mp3",
+    "wordCount": 22,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.391,
+        "text": "Your school librarian gets full barcode issue-and-return workflows"
+      },
+      {
+        "start": 3.391,
+        "end": 5.615,
+        "text": "for every textbook and revision guide,"
+      },
+      {
+        "start": 5.615,
+        "end": 8.926,
+        "text": "complete with library cards and automatic overdue tracking."
+      }
+    ]
+  },
+  "p06_s3_digital_library": {
+    "durationSec": 9.816,
+    "mp3File": "p06_s3_digital_library.mp3",
+    "wordCount": 21,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.776,
+        "text": "Extending beyond physical shelves, the Digital Library gives every"
+      },
+      {
+        "start": 3.776,
+        "end": 6.649,
+        "text": "student 24/7 access to past papers,"
+      },
+      {
+        "start": 6.649,
+        "end": 9.19,
+        "text": "e-books, and revision videos from home."
+      }
+    ]
+  },
+  "p06_s4_campus_events_alumni": {
+    "durationSec": 9.528,
+    "mp3File": "p06_s4_campus_events_alumni.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.56,
+        "text": "From campus room bookings and parent open days to university"
+      },
+      {
+        "start": 3.56,
+        "end": 6.228,
+        "text": "career placements and thriving alumni chapters,"
+      },
+      {
+        "start": 6.228,
+        "end": 8.878,
+        "text": "every touchpoint of school life stays connected."
+      }
+    ]
+  },
+  "p07_title": {
+    "durationSec": 7.416,
+    "mp3File": "p07_title.mp3",
+    "wordCount": 12,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 4.437,
+        "text": "Pillar seven: Institutional Website, Parent and Student Portals,"
+      },
+      {
+        "start": 4.437,
+        "end": 6.786,
+        "text": "WhatsApp, and School Communications."
+      }
+    ]
+  },
+  "p07_s1_website": {
+    "durationSec": 11.976,
+    "mp3File": "p07_s1_website.mp3",
+    "wordCount": 28,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.872,
+        "text": "Your public school website connects directly to the core ERP\u2014"
+      },
+      {
+        "start": 3.872,
+        "end": 7.935,
+        "text": "prospective parents apply online, explore academic programmes,"
+      },
+      {
+        "start": 7.935,
+        "end": 11.342,
+        "text": "or book a campus tour without separate third-party forms."
+      }
+    ]
+  },
+  "p07_s2_student_portal": {
+    "durationSec": 10.656,
+    "mp3File": "p07_s2_student_portal.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.971,
+        "text": "Inside the dedicated Student and Parent Portal,"
+      },
+      {
+        "start": 2.971,
+        "end": 5.879,
+        "text": "families view live attendance, exam results,"
+      },
+      {
+        "start": 5.879,
+        "end": 9.257,
+        "text": "e-learning progress, and pay school fee invoices directly via"
+      },
+      {
+        "start": 9.257,
+        "end": 10.044,
+        "text": "M-Pesa."
+      }
+    ]
+  },
+  "p07_s3_whatsapp": {
+    "durationSec": 10.296,
+    "mp3File": "p07_s3_whatsapp.mp3",
+    "wordCount": 24,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.466,
+        "text": "Because Kenyan parents live on WhatsApp,"
+      },
+      {
+        "start": 2.466,
+        "end": 5.915,
+        "text": "SabiEdu builds in an official WhatsApp workspace for instant fee"
+      },
+      {
+        "start": 5.915,
+        "end": 9.659,
+        "text": "reminders, admissions follow-ups, and two-way parent support."
+      }
+    ]
+  },
+  "p07_s4_comms_outreach": {
+    "durationSec": 11.232,
+    "mp3File": "p07_s4_comms_outreach.mp3",
+    "wordCount": 21,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.379,
+        "text": "Complete school communication adds digital Notice Boards,"
+      },
+      {
+        "start": 3.379,
+        "end": 6.601,
+        "text": "internal staff Discuss channels, central Contacts,"
+      },
+      {
+        "start": 6.601,
+        "end": 10.512,
+        "text": "Live Chat, parent Surveys, and automated email outreach."
+      }
+    ]
+  },
+  "p08_title": {
+    "durationSec": 7.56,
+    "mp3File": "p08_title.mp3",
+    "wordCount": 15,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 2.947,
+        "text": "Pillar eight: Executive KPI Scorecards,"
+      },
+      {
+        "start": 2.947,
+        "end": 6.919,
+        "text": "Built-in AI, Digital Signatures, and Role-Based Security."
+      }
+    ]
+  },
+  "p08_s1_kpi_dashboard": {
+    "durationSec": 13.344,
+    "mp3File": "p08_s1_kpi_dashboard.mp3",
+    "wordCount": 30,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.307,
+        "text": "Directors never wait until end-of-term to know where the school"
+      },
+      {
+        "start": 3.307,
+        "end": 7.873,
+        "text": "stands. Our KPI Command Centre, BI Dashboards,"
+      },
+      {
+        "start": 7.873,
+        "end": 10.096,
+        "text": "and live Spreadsheets surface fee collection,"
+      },
+      {
+        "start": 10.096,
+        "end": 12.722,
+        "text": "admissions, and attendance instantly."
+      }
+    ]
+  },
+  "p08_s2_docs_esign": {
+    "durationSec": 10.056,
+    "mp3File": "p08_s2_docs_esign.mp3",
+    "wordCount": 22,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.548,
+        "text": "Replace stacks of paper consent slips and teacher contracts with"
+      },
+      {
+        "start": 3.548,
+        "end": 7.322,
+        "text": "centralized Document Management and one-click digital E-Signatures"
+      },
+      {
+        "start": 7.322,
+        "end": 9.431,
+        "text": "tracked right to parent emails."
+      }
+    ]
+  },
+  "p08_s3_ai_playground": {
+    "durationSec": 10.824,
+    "mp3File": "p08_s3_ai_playground.mp3",
+    "wordCount": 23,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.812,
+        "text": "Our built-in AI Studio helps administrators and teachers draft"
+      },
+      {
+        "start": 3.812,
+        "end": 6.516,
+        "text": "term circulars, generate assessment questions,"
+      },
+      {
+        "start": 6.733,
+        "end": 10.128,
+        "text": "and explore insights with institutional guardrails turned on."
+      }
+    ]
+  },
+  "p08_s4_rbac_settings": {
+    "durationSec": 10.8,
+    "mp3File": "p08_s4_rbac_settings.mp3",
+    "wordCount": 24,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.475,
+        "text": "And under Settings, Apps, and Background Job Queues,"
+      },
+      {
+        "start": 3.475,
+        "end": 6.54,
+        "text": "directors command fine-grained role-based access rights\u2014"
+      },
+      {
+        "start": 6.54,
+        "end": 10.14,
+        "text": "guaranteeing every campus user sees only what their role permits."
+      }
+    ]
+  },
+  "99_outro": {
+    "durationSec": 13.128,
+    "mp3File": "99_outro.mp3",
+    "wordCount": 30,
+    "cues": [
+      {
+        "start": 0.098,
+        "end": 3.415,
+        "text": "From admissions and interactive learning to M-Pesa fees,"
+      },
+      {
+        "start": 3.415,
+        "end": 6.456,
+        "text": "confidential staff self-service, and real-time boardroom"
+      },
+      {
+        "start": 6.456,
+        "end": 8.319,
+        "text": "dashboards\u2014 that is SabiEdu."
+      },
+      {
+        "start": 9.05,
+        "end": 12.494,
+        "text": "Let us partner to transform every campus in your school group."
+      }
+    ]
+  }
+}

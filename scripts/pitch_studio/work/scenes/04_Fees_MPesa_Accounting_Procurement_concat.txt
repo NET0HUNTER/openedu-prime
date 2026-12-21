@@ -1,0 +1,5 @@
+file 'p04_title_final.mp4'
+file 'p04_s1_fees_plan_final.mp4'
+file 'p04_s2_invoices_mpesa_final.mp4'
+file 'p04_s3_crm_sales_final.mp4'
+file 'p04_s4_stores_approvals_final.mp4'

@@ -4,7 +4,8 @@ import {
   CreditCard, Layers, GraduationCap, FileText, Briefcase, Truck, ShieldAlert, CheckCircle2,
   Bookmark, Library, BarChart3, User, Play, RotateCcw, Eye,
 } from 'lucide-react';
-import type { ModelDef } from '@shared/meta/index';
+import { checkModelAccess, type ModelDef } from '@shared/meta/index';
+import { useErp } from '../../context/ErpContext';
 import type { Rec } from '../../lib/types';
 import { formatDate, formatDateRange, formatMoney } from '../../lib/format';
 import { AppTileIcon } from '../AppSvgIcons';
@@ -21,6 +22,8 @@ interface KanbanViewProps {
 export const KanbanView: React.FC<KanbanViewProps> = ({
   modelDef, records, currency = 'KES', groupBy, onOpenRecord, onSmartDrill,
 }) => {
+  const { user } = useErp();
+  const canCreate = checkModelAccess(modelDef.name, (user?.role || 'admin') as any, 'create').allowed;
   const effectiveGroup = groupBy ?? modelDef.kanban.groupBy;
   const groupField = effectiveGroup ? modelDef.fields[effectiveGroup] : undefined;
 
@@ -1471,7 +1474,11 @@ const MODULE_ICON_META: Record<string, [string, string]> = {
     <div className={`p-4 grid ${gridColsClass} gap-4 bg-[var(--oe-bg-workspace)]`}>
       {records.length === 0 ? (
         <div className="col-span-full text-center py-14 text-sm text-slate-400 bg-white rounded border border-dashed border-slate-300">
-          No records match the current filter. Click <strong>New</strong> to create one.
+          {canCreate ? (
+            <>No records match the current filter. Click <strong>New</strong> to create one.</>
+          ) : (
+            <>No items to display yet.</>
+          )}
         </div>
       ) : (
         records.map(renderGridCard)

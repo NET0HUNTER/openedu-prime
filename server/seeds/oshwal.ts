@@ -1,5 +1,11 @@
 import { store } from '../store.js';
 import { seedInstalledModules } from './modules.js';
+import {
+  buildAndVerifyBalancedMoveLines,
+  computeInalterableHash,
+  ensureChartOfAccounts,
+  findAccountByCodeOrType,
+} from '../accounting/gl.js';
 
 export function seedOshwal(): void {
   store.reset('oshwal');
@@ -16,16 +22,74 @@ export function seedOshwal(): void {
   const rAdmin = c('res.users.role', { name: 'School Administrator', code: 'ROLE-ADMIN', base_role: 'admin', comment: 'Full multi-campus ERP access across OERB.', active: true });
   const rFaculty = c('res.users.role', { name: 'Academic Faculty & Teacher', code: 'ROLE-FACULTY', base_role: 'faculty', comment: 'Classroom, grading, attendance, LMS & timetable access.', active: true });
   const rBackoffice = c('res.users.role', { name: 'Finance & Backoffice Officer', code: 'ROLE-BACKOFFICE', base_role: 'backoffice', comment: 'Accounting, fee invoicing, payroll, HR & compliance access.', active: true });
-  const rTeacherClean = c('res.users.role', { name: 'Classroom Teacher (No HR)', code: 'ROLE-TEACHER', base_role: 'faculty', comment: 'Classroom teaching, attendance & grading with HR & Payroll unchecked.', active: true });
+  const rTeacherClean = c('res.users.role', { name: 'Teacher', code: 'ROLE-TEACHER', base_role: 'faculty', comment: 'Classroom teaching, attendance & grading with self-service HR privacy.', active: true });
   const rHr = c('res.users.role', { name: 'HR & People Officer', code: 'ROLE-HR', base_role: 'backoffice', comment: 'Employee contracts, leave approvals, skills & payroll access.', active: true });
   const rLibrarian = c('res.users.role', { name: 'Campus Librarian', code: 'ROLE-LIBRARIAN', base_role: 'faculty', comment: 'Library books, barcode media issue & overdue fines with HR & Exams unchecked.', active: true });
-  // Configure Classroom Teacher: uncheck HR & Payroll models safely
-  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rTeacherClean.id && String(l.module_group) === 'HR & Payroll')) {
-    store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+  
+  // Configure Teacher Role according to 11-module institutional audit:
+  const hrSelfServiceModels = new Set([
+    'hr.employee', 'hr.department', 'hr.leave', 'hr.leave.allocation',
+    'hr.leave.type', 'hr.expense', 'hr.expense.category', 'hr.payslip'
+  ]);
+  const coreSafeReadModels = new Set([
+    'res.company', 'res.country', 'res.country.state', 'res.country.group',
+    'res.lang', 'res.partner.category', 'res.partner.title', 'ir.model'
+  ]);
+  const teacherReadOnlyRoster = new Set([
+    'op.student', 'op.parent', 'op.faculty', 'op.batch', 'op.program',
+    'op.department', 'op.academic.year', 'op.academic.term',
+  ]);
+  for (const acc of store.all('ir.model.access').filter((l) => Number(l.role_id) === rTeacherClean.id)) {
+    const g = acc.module_group;
+    const m = acc.model_name;
+    if (g === 'Academics & SIS') {
+      const ro = teacherReadOnlyRoster.has(m);
+      store.write('ir.model.access', acc.id, { perm_read: true, perm_write: !ro, perm_create: !ro, perm_unlink: false }, 1, false);
+    } else if (g === 'Timetable & Attendance' || g === 'Exams & Gradebook' || g === 'LMS & E-Learning') {
+      store.write('ir.model.access', acc.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: false }, 1, false);
+    } else if (g === 'Library' || g === 'Campus & Student Life') {
+      store.write('ir.model.access', acc.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else if (g === 'Finance & Accounting' || g === 'Admissions' || g === 'Health & Infirmary (KDPA)') {
+      store.write('ir.model.access', acc.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else if (g === 'Settings & Security') {
+      store.write('ir.model.access', acc.id, { perm_read: coreSafeReadModels.has(m), perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else if (g === 'Comms, AI & Backoffice') {
+      store.write('ir.model.access', acc.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: false }, 1, false);
+    } else if (g === 'HR & Payroll') {
+      if (hrSelfServiceModels.has(m)) {
+        store.write('ir.model.access', acc.id, {
+          perm_read: true,
+          perm_write: m === 'hr.leave' || m === 'hr.expense',
+          perm_create: m === 'hr.leave' || m === 'hr.expense',
+          perm_unlink: false,
+        }, 1, false);
+      } else {
+        store.write('ir.model.access', acc.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+      }
+    }
   }
-  // Configure Campus Librarian: keep Library & Core open, uncheck HR & Payroll + Exams
-  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rLibrarian.id && (String(l.module_group) === 'HR & Payroll' || String(l.module_group) === 'Exams & Gradebook'))) {
-    store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+
+  // Seed record rules for Teacher and Faculty (strict own_campus on students/grades + assigned_faculty on sessions + own HR)
+  [rTeacherClean.id, rFaculty.id].forEach((rId) => {
+    c('ir.rule', { name: 'Own HR Leave Requests', role_id: rId, model_name: 'hr.leave', scope_preset: 'own_records', perm_read: true, perm_write: true, perm_create: true, perm_unlink: false, global: false, active: true });
+    c('ir.rule', { name: 'Own HR Payslips', role_id: rId, model_name: 'hr.payslip', scope_preset: 'own_records', perm_read: true, perm_write: false, perm_create: false, perm_unlink: false, global: false, active: true });
+    c('ir.rule', { name: 'Own Support Tickets', role_id: rId, model_name: 'helpdesk.ticket', scope_preset: 'own_records', perm_read: true, perm_write: true, perm_create: true, perm_unlink: false, global: false, active: true });
+  });
+  c('ir.rule', { name: 'Teacher Own Campus Students (Read-Only)', role_id: rTeacherClean.id, model_name: 'op.student', scope_preset: 'own_campus', perm_read: true, perm_write: false, perm_create: false, perm_unlink: false, global: false, active: true });
+  c('ir.rule', { name: 'Teacher Own Campus Gradebook', role_id: rTeacherClean.id, model_name: 'gradebook.gradebook', scope_preset: 'own_campus', perm_read: true, perm_write: true, perm_create: true, perm_unlink: false, global: false, active: true });
+  c('ir.rule', { name: 'Teacher Assigned Timetable Sessions', role_id: rTeacherClean.id, model_name: 'op.session', scope_preset: 'assigned_faculty', perm_read: true, perm_write: true, perm_create: true, perm_unlink: false, global: false, active: true });
+
+  // Configure Campus Librarian: Library & Digital Library full write, Student/Faculty read-only lookup, block Finance/HR/Exams/Admissions/Health(KDPA)
+  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rLibrarian.id)) {
+    const g = String(line.module_group || '');
+    const m = String(line.model_name || '');
+    if (g === 'Library' || m.startsWith('op.digital.library')) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: false }, 1, false);
+    } else if (m === 'op.student' || m === 'op.faculty' || m === 'res.partner' || coreSafeReadModels.has(m)) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else {
+      store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    }
   }
   void rAdmin; void rFaculty; void rBackoffice; void rHr;
 
@@ -237,6 +301,7 @@ export function seedOshwal(): void {
     module_category: 'document',
     source_type: 'local_file',
     completion_time: 1.0,
+    body: '<h3>1. Speed, Velocity &amp; Acceleration</h3><p><strong>Scalar quantities</strong> have magnitude only (e.g. speed, distance, mass, time). <strong>Vector quantities</strong> have both magnitude and direction (e.g. velocity, displacement, acceleration, force, momentum).</p><ul><li>Average speed = total distance ÷ total time (m/s)</li><li>Acceleration: <code>a = (v - u) / t</code> (SI unit: <strong>m/s²</strong>)</li></ul><h3>2. Reading Velocity-Time Graphs</h3><p>The <strong>gradient</strong> (slope) of a velocity-time graph equals the acceleration, and the <strong>area under the graph</strong> equals the total distance travelled.</p>',
     is_published: true,
     website_published: true,
     company_id: jnr.id,
@@ -247,19 +312,20 @@ export function seedOshwal(): void {
     sequence: 10,
     module_category: 'video',
     video_type: 'url',
-    video_url: 'https://www.youtube.com/watch?v=sampleMathP1',
+    video_url: 'https://www.youtube.com/watch?v=WUvTyaaNkzM',
     completion_time: 1.5,
     is_published: true,
     website_published: true,
     company_id: snr.id,
   });
   const cm3 = c('op.course.module', {
-    name: 'IGCSE Physics — Wave Optics & Electromagnetic Spectrum',
+    name: 'IGCSE Physics — Newton’s Laws of Motion & Forces',
     course_id: cY10.id,
     sequence: 20,
     module_category: 'video',
     video_type: 'url',
-    video_url: 'https://www.youtube.com/watch?v=sampleOptics',
+    video_url: 'https://www.youtube.com/watch?v=kKKM8Y-u7ds',
+    body: '<p>Watch this lesson on Newton’s Three Laws of Motion, resultant force, mass, and acceleration. When you finish, try the <strong>Forces &amp; Motion Check</strong> quiz in My Quizzes!</p>',
     completion_time: 1.0,
     is_published: true,
     website_published: true,
@@ -322,9 +388,11 @@ export function seedOshwal(): void {
   const emp1 = c('hr.employee', { name: 'Mrs. Sujata Yanamandra', job_title: 'Head of Junior High', department_id: hrDepAcad.id, work_email: 'juniorhigh@oshwalacademy.sc.ke', employee_type: 'admin', gender: 'f', police_clearance_no: 'DCI-PCC-2026-8811', police_clearance_expiry: '2027-06-30', dbs_verified: true, company_id: jnr.id });
   const emp2 = c('hr.employee', { name: 'Dr. Kamau Njoroge', job_title: 'Senior Physics & IAL Lecturer', department_id: hrDepAcad.id, work_email: 'faculty@oshwalacademy.sc.ke', employee_type: 'faculty', gender: 'm', police_clearance_no: 'DCI-PCC-2026-4410', police_clearance_expiry: '2026-12-15', dbs_verified: true, company_id: jnr.id });
   const emp3 = c('hr.employee', { name: 'Ms. Wanjiku Mwangi', job_title: 'IED Occupational Therapist', department_id: hrDepClin.id, work_email: 'ied.ot@oshwalacademy.sc.ke', employee_type: 'support', gender: 'f', police_clearance_no: 'DCI-PCC-2026-5509', police_clearance_expiry: '2027-04-01', dbs_verified: true, company_id: nur.id });
+  const emp4 = c('hr.employee', { name: 'Simon Njoroge', job_title: 'Senior Mathematics & Science Faculty', department_id: hrDepAcad.id, work_email: 'simon24njoroge@gmail.com', employee_type: 'faculty', gender: 'm', police_clearance_no: 'DCI-PCC-2026-9042', police_clearance_expiry: '2027-11-15', dbs_verified: true, company_id: mba.id });
 
   const facKamau = c('op.faculty', { first_name: 'Dr. Kamau', last_name: 'Njoroge', email: 'faculty@oshwalacademy.sc.ke', phone: '+254 722 551 200', gender: 'm', main_department_id: dSci.id, emp_id: emp2.id, faculty_subject_ids: [subRecords[7].id, alRecords[1].id], police_clearance_no: 'DCI-PCC-2026-4410', police_clearance_expiry: '2026-12-15', company_id: jnr.id });
   const facAmina = c('op.faculty', { first_name: 'Ms. Amina', last_name: 'Hassan', email: 'amina.hassan@oshwalacademy.sc.ke', phone: '+254 733 440 112', gender: 'f', main_department_id: dHum.id, faculty_subject_ids: [subRecords[0].id, subRecords[2].id, subRecords[4].id], police_clearance_no: 'DCI-PCC-2026-7732', police_clearance_expiry: '2027-08-20', company_id: mba.id });
+  const facSimon = c('op.faculty', { first_name: 'Simon', last_name: 'Njoroge', email: 'simon24njoroge@gmail.com', phone: '+254 722 000 123', gender: 'm', main_department_id: dSci.id, emp_id: emp4.id, faculty_subject_ids: [subRecords[0].id, subRecords[7].id], police_clearance_no: 'DCI-PCC-2026-9042', police_clearance_expiry: '2027-11-15', company_id: mba.id, course_count: 2, subject_count: 3, assignment_count: 4, session_count: 12, bio_data: '<p>Senior Mathematics and Sciences Faculty with 10+ years experience preparing students for Cambridge IGCSE and A-Levels.</p>' });
 
   // 13. Parents, Students & Contacts
   const relParent = c('op.parent.relationship', { name: 'Parent / Guardian', code: 'PRN', company_id: oerb.id });
@@ -338,15 +406,17 @@ export function seedOshwal(): void {
   const stu4 = c('op.student', { gr_no: 'OAN/2026/0004', title: 'Miss', first_name: 'Diya', last_name: 'Mehta', email: 'diya.mehta@oshwalacademy.sc.ke', phone: '+254 725 400 310', gender: 'f', birth_date: '2016-02-11', blood_group: 'AB+', course_id: cY5.id, batch_id: bY5B.id, program_id: pPri.id, ied_support: true, citizenship: 'kenyan', nationality: 1, city: 'Nairobi', company_id: pri.id });
   store.write('op.parent', parentRajesh.id, { student_ids: [stu1.id] }, 1, false);
 
-  // 14. Users (5 Role Perspectives + Admin)
+  // 14. Users (5 Role Perspectives + Admin + Simon)
   const uAdmin = c('res.users', { name: 'OERB System Administrator', login: 'admin', role: 'admin', company_id: oerb.id, company_ids: [oerb.id, nur.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
   const uFac = c('res.users', { name: 'Dr. Kamau Njoroge', login: 'faculty@oshwalacademy.sc.ke', role: 'faculty', faculty_id: facKamau.id, employee_id: emp2.id, company_id: jnr.id, company_ids: [jnr.id, snr.id], is_demo: true });
   const uBack = c('res.users', { name: 'Mrs. Sujata Yanamandra (Backoffice)', login: 'backoffice@oshwalacademy.sc.ke', role: 'backoffice', employee_id: emp1.id, company_id: oerb.id, company_ids: [oerb.id, nur.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
   const uStu = c('res.users', { name: 'Aarav R. Shah', login: 'student@oshwalacademy.sc.ke', role: 'student', student_id: stu1.id, company_id: jnr.id, company_ids: [jnr.id], is_demo: true });
-  const uPar = c('res.users', { name: 'Mr. Rajesh Shah', login: 'parent@oshwalacademy.sc.ke', role: 'parent', parent_id: parentRajesh.id, student_id: stu1.id, company_id: jnr.id, company_ids: [jnr.id], is_demo: true });
+  const uPar = c('res.users', { name: 'Mr. Rajesh Shah', login: 'parent@oshwalacademy.sc.ke', role: 'parent', parent_id: parentRajesh.id, student_id: stu1.id, company_id: jnr.id, company_ids: [jnr.id, pri.id], is_demo: true });
+  const uSimon = c('res.users', { name: 'Simon Njoroge', login: 'simon24njoroge@gmail.com', role: 'faculty', role_id: rTeacherClean.id, faculty_id: facSimon.id, employee_id: emp4.id, company_id: mba.id, company_ids: [mba.id], is_demo: true, password_hash: 'scrypt$245669143f1a3442a6f6fc134deac5d0$308eb2967362998e7bd0cfea8fcae390d8c6ee3e27021bf44595e7eeff513b2e8e24f36833ed9845f3cffcd485f672d1c4dc3e34d1a794fa3d80365b80961c51', password_set: true });
   store.write('op.student', stu1.id, { user_id: uStu.id }, 1, false);
   store.write('op.parent', parentRajesh.id, { user_id: uPar.id }, 1, false);
   store.write('op.faculty', facKamau.id, { user_id: uFac.id }, 1, false);
+  store.write('op.faculty', facSimon.id, { user_id: uSimon.id }, 1, false);
 
   // 15. Admissions (Registers, Applications, Stages, Tags, Templates)
   const stageDefs: [string, string, boolean][] = [
@@ -380,11 +450,11 @@ export function seedOshwal(): void {
   c('op.admission.fees.line', { register_id: regSnr.id, course_id: cY12AS.id, fees: 410000, course_fees_product_id: 'Year 12 AS-Level Tuition Fee', registration_fees: true, register_product_id: 'Senior High Admission Registration Fee', company_id: snr.id });
   c('op.admission.fees.line', { register_id: regMba.id, course_id: cMbaIgcse.id, fees: 295000, course_fees_product_id: 'Mombasa IGCSE Tuition Fee', registration_fees: false, register_product_id: 'Mombasa Registration Fee', company_id: mba.id });
 
-  c('op.admission', { register_id: regJnr.id, title: 'Mr.', first_name: 'Kian', last_name: 'Kotecha', name: 'Mr. Kian Kotecha', email: 'kian.kotecha@example.com', phone: '+254 722 901 111', course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-08-19', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', state: 'confirm', stage_id: stgMap['confirm'], assessment_score: 88, company_id: jnr.id });
-  c('op.admission', { register_id: regJnr.id, title: 'Miss', first_name: 'Riya', last_name: 'Shah', name: 'Miss Riya Shah', email: 'riya.shah@example.com', phone: '+254 722 444 900', course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-02-15', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', state: 'draft', stage_id: stgMap['draft'], company_id: jnr.id });
-  c('op.admission', { register_id: regJnr.id, title: 'Mr.', first_name: 'Aarav', middle_name: 'R.', last_name: 'Shah', name: 'Mr. Aarav R. Shah', email: 'student@oshwalacademy.sc.ke', phone: '+254 722 810 401', course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-04-14', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', student_id: stu1.id, is_student: true, state: 'done', stage_id: stgMap['done'], company_id: jnr.id });
-  c('op.admission', { register_id: regSnr.id, title: 'Miss', first_name: 'Maya', last_name: 'Vora', name: 'Miss Maya Vora', email: 'maya.vora@example.com', phone: '+254 733 551 090', course_id: cY12AS.id, batch_id: bY12A.id, fees: 410000, fees_term_id: ftTermly.id, birth_date: '2009-11-04', citizenship: 'non_kenyan', pupils_pass_no: 'PENDING-KE-2026', prev_institute_id: 'Braeburn School', prev_result: '7 IGCSE Credits (incl. Eng A, Math A*)', state: 'confirm', stage_id: stgMap['confirm'], company_id: snr.id });
-  c('op.admission', { register_id: regMba.id, title: 'Mr.', first_name: 'Rohan', last_name: 'Bhatt', name: 'Mr. Rohan Bhatt', email: 'rohan.bhatt@example.com', phone: '+254 712 440 811', course_id: cMbaIgcse.id, batch_id: bMba10.id, fees: 295000, fees_term_id: ftTermly.id, birth_date: '2011-05-30', citizenship: 'kenyan', state: 'submit', stage_id: stgMap['submit'], company_id: mba.id });
+  c('op.admission', { register_id: regJnr.id, title: 'Mr.', first_name: 'Kian', last_name: 'Kotecha', name: 'Mr. Kian Kotecha', email: 'kian.kotecha@example.com', phone: '+254 722 901 111', parent_name: 'Nikhil Kotecha', parent_phone: '+254 722 901 100', parent_email: 'nikhil.kotecha@example.com', course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-08-19', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', state: 'confirm', stage_id: stgMap['confirm'], assessment_score: 88, company_id: jnr.id });
+  c('op.admission', { register_id: regJnr.id, title: 'Miss', first_name: 'Riya', last_name: 'Shah', name: 'Miss Riya Shah', email: 'riya.shah@example.com', phone: '+254 722 444 900', parent_id: parentRajesh.id, parent_name: parentRajesh.name, parent_phone: parentRajesh.mobile, parent_email: parentRajesh.email, course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-02-15', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', state: 'draft', stage_id: stgMap['draft'], company_id: jnr.id });
+  c('op.admission', { register_id: regJnr.id, title: 'Mr.', first_name: 'Aarav', middle_name: 'R.', last_name: 'Shah', name: 'Mr. Aarav R. Shah', email: 'student@oshwalacademy.sc.ke', phone: '+254 722 810 401', parent_id: parentRajesh.id, parent_name: parentRajesh.name, parent_phone: parentRajesh.mobile, parent_email: parentRajesh.email, course_id: cY10.id, batch_id: bY10A.id, fees: 345000, fees_term_id: ftTermly.id, birth_date: '2011-04-14', citizenship: 'kenyan', prev_institute_id: 'OAN Primary', student_id: stu1.id, is_student: true, state: 'done', stage_id: stgMap['done'], company_id: jnr.id });
+  c('op.admission', { register_id: regSnr.id, title: 'Miss', first_name: 'Maya', last_name: 'Vora', name: 'Miss Maya Vora', email: 'maya.vora@example.com', phone: '+254 733 551 090', parent_name: 'Priya Vora', parent_phone: '+254 733 551 001', parent_email: 'priya.vora@example.com', course_id: cY12AS.id, batch_id: bY12A.id, fees: 410000, fees_term_id: ftTermly.id, birth_date: '2009-11-04', citizenship: 'non_kenyan', pupils_pass_no: 'PENDING-KE-2026', prev_institute_id: 'Braeburn School', prev_result: '7 IGCSE Credits (incl. Eng A, Math A*)', state: 'confirm', stage_id: stgMap['confirm'], company_id: snr.id });
+  c('op.admission', { register_id: regMba.id, title: 'Mr.', first_name: 'Rohan', last_name: 'Bhatt', name: 'Mr. Rohan Bhatt', email: 'rohan.bhatt@example.com', phone: '+254 712 440 811', parent_name: 'Dev Bhatt', parent_phone: '+254 712 440 800', parent_email: 'dev.bhatt@example.com', course_id: cMbaIgcse.id, batch_id: bMba10.id, fees: 295000, fees_term_id: ftTermly.id, birth_date: '2011-05-30', citizenship: 'kenyan', state: 'submit', stage_id: stgMap['submit'], company_id: mba.id });
 
   // 16. Subject Registrations, IED Clinical Logs, Health & Fees Plans
   c('op.subject.registration', {
@@ -402,13 +472,46 @@ export function seedOshwal(): void {
   c('op.fees.plan.line', { fees_plan_id: fp1.id, product_name: 'Paid Specialist Club (Robotics / LAMDA 15:20–16:20)', amount: 15000, due_date: '2026-09-15', state: 'draft', company_id: jnr.id });
 
   // 17. Timetable Sessions, Lesson Planning & Attendance
-  const ses1 = c('op.session', { name: 'Dr. Kamau Njoroge: Physics (IGCSE) 08:00–08:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, classroom_id: cr1.id, timing_slot: '08:00-08:45', state: 'confirm', company_id: jnr.id });
-  c('op.session', { name: 'Dr. Kamau Njoroge: Edexcel IAL Physics 09:30–10:30', faculty_id: facKamau.id, course_id: cY12AS.id, batch_id: bY12A.id, subject_id: alRecords[1].id, classroom_id: cr2.id, timing_slot: '09:30-10:30', state: 'confirm', company_id: snr.id });
+  const ses1 = c('op.session', { name: 'Dr. Kamau Njoroge: Physics (IGCSE) 08:00–08:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, classroom_id: cr1.id, days: 'monday', timing_slot: '08:00-08:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Mathematics (IGCSE) 09:00–09:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[1].id, classroom_id: cr1.id, days: 'tuesday', timing_slot: '09:00-09:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Ms. Amina Hassan: English Language (IGCSE) 10:15–11:00', faculty_id: facAmina.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[0].id, classroom_id: cr1.id, days: 'wednesday', timing_slot: '10:15-11:00', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Chemistry Lab (IGCSE) 11:15–12:00', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[8].id, classroom_id: cr1.id, days: 'thursday', timing_slot: '11:15-12:00', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Computer Science (IGCSE) 14:00–14:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[10].id, classroom_id: cr1.id, days: 'friday', timing_slot: '14:00-14:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Edexcel IAL Physics 09:30–10:30', faculty_id: facKamau.id, course_id: cY12AS.id, batch_id: bY12A.id, subject_id: alRecords[1].id, classroom_id: cr2.id, days: 'monday', timing_slot: '09:30-10:30', state: 'confirm', company_id: snr.id });
   c('op.lesson', { name: 'IGCSE Physics — Kinematics & Velocity-Time Graphs', course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, faculty_id: facKamau.id, lesson_topic: 'Deriving acceleration from velocity-time gradient and distance from area under curve.', company_id: jnr.id });
 
-  const attReg = c('op.attendance.register', { name: 'Year 10 Stream East Morning Roll Call', code: 'OAN-Y10E-REG', course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, auto_create: true, auto_create_type: 'daily', company_id: jnr.id });
-  const attSheet = c('op.attendance.sheet', { name: `OAN-Y10E-${new Date().toISOString().slice(0, 10)}`, register_id: attReg.id, session_id: ses1.id, state: 'done', company_id: jnr.id });
-  c('op.attendance.line', { attendance_id: attSheet.id, student_id: stu1.id, present: true, remark: 'On time', company_id: jnr.id });
+  // Assign Class Teachers & Homerooms to Oshwal Streams + Subject Allocations
+  store.write('op.batch', bY10A.id, { class_teacher_id: facKamau.id, classroom_id: cr1.id, academic_year_id: ay.id }, 1, false);
+  store.write('op.batch', bY12A.id, { class_teacher_id: facKamau.id, classroom_id: cr2.id, academic_year_id: ay.id }, 1, false);
+  store.write('op.batch', bMba10.id, { class_teacher_id: facSimon.id, assistant_teacher_id: facAmina.id, academic_year_id: ay.id }, 1, false);
+  c('op.stream.subject', { course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, faculty_id: facKamau.id, academic_year_id: ay.id, company_id: jnr.id });
+  c('op.stream.subject', { course_id: cMbaIgcse.id, batch_id: bMba10.id, subject_id: subRecords[7].id, faculty_id: facSimon.id, academic_year_id: ay.id, company_id: mba.id });
+  c('op.stream.subject', { course_id: cMbaIgcse.id, batch_id: bMba10.id, subject_id: subRecords[0].id, faculty_id: facAmina.id, academic_year_id: ay.id, company_id: mba.id });
+
+  // Configurable Roll-Call Slots & Remark Presets (Zero Hardcoding)
+  const slotMorning = c('op.attendance.slot', { name: 'Morning Roll Call', code: 'AM-ROLL', start_time: '07:45', late_after: '08:00', applies_to: 'homeroom', sequence: 10, active: true, company_id: oerb.id });
+  c('op.attendance.slot', { name: 'Afternoon Registration', code: 'PM-ROLL', start_time: '13:30', late_after: '13:45', applies_to: 'homeroom', sequence: 20, active: true, company_id: oerb.id });
+  c('op.attendance.slot', { name: 'Subject Lesson Roll Call', code: 'LES-ROLL', start_time: '08:00', late_after: '08:10', applies_to: 'subject', sequence: 30, active: true, company_id: oerb.id });
+  c('op.attendance.remark', { name: 'On Time', code: 'ONTIME', category: 'general', active: true, company_id: oerb.id });
+  c('op.attendance.remark', { name: 'Sickbay / Infirmary', code: 'SICK', category: 'excused', active: true, company_id: oerb.id });
+  c('op.attendance.remark', { name: 'Parent Called / Notified', code: 'PARENT', category: 'excused', active: true, company_id: oerb.id });
+  c('op.attendance.remark', { name: 'Approved Leave / Exeat', code: 'LEAVE', category: 'excused', active: true, company_id: oerb.id });
+  c('op.attendance.remark', { name: 'School Trip / Co-Curricular', code: 'TRIP', category: 'excused', active: true, company_id: oerb.id });
+
+  const attReg = c('op.attendance.register', { name: 'Year 10 Stream East Morning Roll Call', code: 'OAN-Y10E-REG', course_id: cY10.id, batch_id: bY10A.id, class_teacher_id: facKamau.id, slot_id: slotMorning.id, subject_id: subRecords[7].id, auto_create: true, auto_create_type: 'daily', company_id: jnr.id });
+  c('op.attendance.register', { name: 'Mombasa Year 10 Nyali Alpha Morning Roll Call', code: 'OAM-Y10A-REG', course_id: cMbaIgcse.id, batch_id: bMba10.id, class_teacher_id: facSimon.id, slot_id: slotMorning.id, auto_create: true, auto_create_type: 'daily', company_id: mba.id });
+  const attSheet = c('op.attendance.sheet', {
+    name: `OAN-Y10E-${new Date().toISOString().slice(0, 10)}`,
+    register_id: attReg.id,
+    course_id: cY10.id,
+    batch_id: bY10A.id,
+    slot_id: slotMorning.id,
+    faculty_id: facKamau.id,
+    session_id: ses1.id,
+    state: 'done',
+    company_id: jnr.id,
+    attendance_line: [{ student_id: stu1.id, present: true, remark: 'On time', state: 'done', company_id: jnr.id }],
+  });
   c('op.attendance.type', { name: 'Present', present: true, company_id: oerb.id });
   c('op.attendance.type', { name: 'Absent Unexcused', absent: true, company_id: oerb.id });
   c('op.attendance.type', { name: 'Late', late: true, company_id: oerb.id });
@@ -430,8 +533,8 @@ export function seedOshwal(): void {
   const lateRule = c('late.submission', { name: 'OAN Secondary 24h Grace Rule', company_id: jnr.id });
   c('late.submission.line', { late_submission_id: lateRule.id, no_of_days: 1, penalty_type: 'percentage', penalty: 5 });
   c('late.submission.line', { late_submission_id: lateRule.id, no_of_days: 2, penalty_type: 'percentage', penalty: 10 });
-  const asg1 = c('op.assignment', { name: 'IGCSE Physics Pendulum Investigation', sequence: 'ASG-001', course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, faculty_id: facKamau.id, assignment_type: asgType2.id, year_id: ay.id, term_id: t1.id, rubric_template_id: rub1.id, late_submission_id: lateRule.id, allocation_ids: [stu1.id], description: 'Measure oscillation period across 5 string lengths and plot T^2 vs L.', state: 'publish', company_id: jnr.id });
-  c('op.assignment.sub.line', { assignment_id: asg1.id, student_id: stu1.id, marks: 91, penalty: 0, obtained_mark: 91, state: 'accept', company_id: jnr.id });
+  const asg1 = c('op.assignment', { name: 'IGCSE Physics Pendulum Investigation', sequence: 'ASG-001', course_id: cY10.id, batch_id: bY10A.id, subject_id: subRecords[7].id, faculty_id: facKamau.id, assignment_type: asgType2.id, year_id: ay.id, term_id: t1.id, rubric_template_id: rub1.id, late_submission_id: lateRule.id, allocation_ids: [stu1.id], marks: 100, issued_date: '2026-11-05', submission_date: '2026-11-20', description: 'Measure oscillation period across 5 string lengths and plot T² vs L to calculate gravitational acceleration g.', state: 'publish', company_id: jnr.id });
+  c('op.assignment.sub.line', { assignment_id: asg1.id, student_id: stu1.id, marks: 91, penalty: 0, obtained_mark: 91, submission_date: '2026-11-18', description: 'Recorded 5 string lengths (0.20 m to 1.00 m), plotted T² vs L graph, and derived g = 9.78 m/s².', note: 'Well done Aarav! Clear data table, accurate line of best fit, and strong error analysis.', state: 'accept', company_id: jnr.id });
 
   const exType = c('op.exam.type', { name: 'CAIE / Edexcel Mock & Series', code: 'MOCK-SER', company_id: oerb.id });
   const exRoom = c('op.exam.room', { name: 'Parklands Main Examination Hall', classroom_id: cr1.id, capacity: 120, company_id: jnr.id });
@@ -469,9 +572,9 @@ export function seedOshwal(): void {
     active: true,
     company_id: jnr.id,
   });
-  c('op.quiz.line', { quiz_id: q1.id, name: 'What is the SI unit of acceleration?', que_type: 'optional', mark: 5, sequence: 10, answer: 'm/s²', bank_id: qBank.id, grade_true_id: qGradeDist.id, grade_false_id: qGradePass.id, company_id: jnr.id });
-  c('op.quiz.line', { quiz_id: q1.id, name: 'State Newton’s Second Law in equation form (F = ma).', que_type: 'blank', mark: 5, sequence: 20, answer: 'F = ma', bank_id: qBank.id, grade_true_id: qGradeDist.id, company_id: jnr.id });
-  c('op.quiz.line', { quiz_id: q1.id, name: 'Which of the following are vector quantities? (Select all that apply)', que_type: 'multiple_choice', mark: 10, sequence: 30, answer: 'Velocity, Acceleration, Momentum', bank_id: qBank.id, grade_true_id: qGradeDist.id, company_id: jnr.id });
+  c('op.quiz.line', { quiz_id: q1.id, name: 'What is the SI unit of acceleration?', que_type: 'optional', mark: 5, sequence: 10, options: 'm/s\nm/s²\nN\nkg·m/s', answer: 'm/s²', bank_id: qBank.id, grade_true_id: qGradeDist.id, grade_false_id: qGradePass.id, company_id: jnr.id });
+  c('op.quiz.line', { quiz_id: q1.id, name: 'Write Newton’s Second Law of Motion as an equation relating force (F), mass (m), and acceleration (a).', que_type: 'blank', mark: 5, sequence: 20, answer: 'F = ma', bank_id: qBank.id, grade_true_id: qGradeDist.id, company_id: jnr.id });
+  c('op.quiz.line', { quiz_id: q1.id, name: 'Which of the following are vector quantities? (Select all that apply)', que_type: 'multiple_choice', mark: 10, sequence: 30, options: 'Velocity\nSpeed\nAcceleration\nMass\nMomentum', answer: 'Velocity, Acceleration, Momentum', bank_id: qBank.id, grade_true_id: qGradeDist.id, company_id: jnr.id });
   c('op.quiz.question', { quiz_id: q1.id, question: 'What is the SI unit of acceleration?', qtype: 'mcq', options: 'm/s | m/s^2 | N/kg | J', correct_answer: 'm/s^2', marks: 5, company_id: jnr.id });
 
   const qRes1 = c('op.quiz.result', {
@@ -492,7 +595,7 @@ export function seedOshwal(): void {
     company_id: jnr.id,
   });
   c('op.quiz.result.line', { result_id: qRes1.id, name: 'What is the SI unit of acceleration?', que_type: 'optional', question_mark: 5, mark: 5, answer: 'm/s²', given_answer: 'm/s²', company_id: jnr.id });
-  c('op.quiz.result.line', { result_id: qRes1.id, name: 'State Newton’s Second Law in equation form (F = ma).', que_type: 'blank', question_mark: 5, mark: 5, answer: 'F = ma', given_answer: 'F = ma', company_id: jnr.id });
+  c('op.quiz.result.line', { result_id: qRes1.id, name: 'Write Newton’s Second Law of Motion as an equation relating force (F), mass (m), and acceleration (a).', que_type: 'blank', question_mark: 5, mark: 5, answer: 'F = ma', given_answer: 'F = ma', company_id: jnr.id });
   c('op.quiz.result.line', { result_id: qRes1.id, name: 'Which of the following are vector quantities? (Select all that apply)', que_type: 'multiple_choice', question_mark: 10, mark: 10, answer: 'Velocity, Acceleration, Momentum', given_answer: 'Velocity, Acceleration, Momentum', company_id: jnr.id });
 
   c('op.thesis.registration', { name: 'Extended Research Essay: Solar Microgrids in Coastal Kenya', student_id: stu2.id, program_id: pALevel.id, research_area: 'Renewable Energy Engineering', supervisor_id: facKamau.id, state: 'in_progress', company_id: snr.id });
@@ -577,7 +680,8 @@ export function seedOshwal(): void {
     company_id: snr.id,
   });
   const dlc = c('op.digital.library.category', { name: 'CAIE & Edexcel Past Papers & eBooks', company_id: oerb.id });
-  c('op.digital.library.material', { name: 'Pearson Edexcel IAL Mathematics P1–P4 Revision Guide', category_id: dlc.id, material_type: 'ebook', authors: 'Pearson Education', edition: '2026', company_id: snr.id });
+  c('op.digital.library.material', { name: 'Cambridge IGCSE Physics (0625) Forces & Motion Study Guide', category_id: dlc.id, material_type: 'ebook', authors: 'Cambridge University Press', edition: '2026', description: 'Covers scalars & vectors, velocity-time graphs, Newton’s Laws of Motion (F = ma), momentum, and worked exam questions for Year 10 IGCSE learners.', company_id: jnr.id });
+  c('op.digital.library.material', { name: 'Pearson Edexcel IAL Mathematics P1–P4 Revision Guide', category_id: dlc.id, material_type: 'ebook', authors: 'Pearson Education', edition: '2026', description: 'Comprehensive Pure Mathematics revision notes covering algebra, quadratics, differentiation, and integration.', company_id: snr.id });
 
   c('event.event', { name: 'Primary Paid Club: Taekwondo & Robotics (15:20–16:20)', event_category: 'club_paid', venue: 'Primary Gym & ICT Lab', ticket_price: 15000, seats_max: 30, stage: 'announced', company_id: pri.id });
   c('event.event', { name: 'Primary Teacher-Led Eco & MSMUN Club (Tue/Thu)', event_category: 'club_free', venue: 'Primary Quadrangle', ticket_price: 0, seats_max: 40, stage: 'announced', company_id: pri.id });
@@ -585,10 +689,10 @@ export function seedOshwal(): void {
   c('event.event', { name: 'EAMUN & World Scholar’s Cup Regional Qualifier', event_category: 'academic', venue: 'Parklands / Gigiri', ticket_price: 0, seats_max: 60, stage: 'booked', company_id: jnr.id });
 
   // 20. Finance (KES Invoices + M-Pesa Payment), CRM, Notices, Policies (DMS & E-Sign), Appointments, Helpdesk, AIO & Onboarding
-  const inv1 = c('account.move', { move_type: 'out_invoice', partner_id: partnerStu1.id, student_id: stu1.id, fee_category: 'tuition', invoice_date_due: '2026-09-10', line_description: 'Term 1 Tuition Fee — Year 10 IGCSE (OAN Junior High)', amount_total: 305000, amount_residual: 305000, etims_cu_no: 'ETIMS-KE-000101', state: 'posted', payment_state: 'not_paid', company_id: jnr.id, narration: 'Payable within 14 days via M-Pesa Paybill 522522 or Bank Transfer.' });
+  const inv1 = c('account.move', { name: 'INV/2026/0001', move_type: 'out_invoice', partner_id: partnerStu1.id, student_id: stu1.id, fee_category: 'tuition', invoice_date: '2026-08-27', date: '2026-08-27', invoice_date_due: '2026-09-10', line_description: 'Term 1 Tuition Fee — Year 10 IGCSE (OAN Junior High)', amount_total: 305000, amount_residual: 305000, etims_cu_no: 'ETIMS-KE-000101', state: 'posted', payment_state: 'not_paid', company_id: jnr.id, narration: 'Payable within 14 days via M-Pesa Paybill 522522 or Bank Transfer.' });
   c('account.move.line', { move_id: inv1.id, name: 'Term 1 Tuition Fee — Year 10 IGCSE (OAN Junior High)', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 290000, price_subtotal: 290000, company_id: jnr.id });
   c('account.move.line', { move_id: inv1.id, name: 'IGCSE Science Lab & ICT Resource Levy', account_name: '400200 Laboratory & STEM Levy', quantity: 1, price_unit: 15000, price_subtotal: 15000, company_id: jnr.id });
-  const inv2 = c('account.move', { move_type: 'out_invoice', partner_id: partnerStu1.id, student_id: stu1.id, fee_category: 'caution', invoice_date_due: '2026-09-05', line_description: 'Refundable Caution Money Deposit (Withdrawal Policy: 1 Term Written Notice)', amount_total: 25000, amount_residual: 0, etims_cu_no: 'ETIMS-KE-000102', state: 'posted', payment_state: 'paid', company_id: jnr.id, narration: 'Refundable upon written one-term withdrawal notice per OERB policy.' });
+  const inv2 = c('account.move', { name: 'INV/2026/0002', move_type: 'out_invoice', partner_id: partnerStu1.id, student_id: stu1.id, fee_category: 'caution', invoice_date: '2026-08-22', date: '2026-08-22', invoice_date_due: '2026-09-05', line_description: 'Refundable Caution Money Deposit (Withdrawal Policy: 1 Term Written Notice)', amount_total: 25000, amount_residual: 0, etims_cu_no: 'ETIMS-KE-000102', state: 'posted', payment_state: 'paid', company_id: jnr.id, narration: 'Refundable upon written one-term withdrawal notice per OERB policy.' });
   c('account.move.line', { move_id: inv2.id, name: 'Refundable Caution Money Deposit (Withdrawal Policy: 1 Term Notice)', account_name: '210500 Student Caution Deposits', quantity: 1, price_unit: 25000, price_subtotal: 25000, company_id: jnr.id });
   c('payment.transaction', { reference: 'MPE-INIT-01', provider: 'mpesa', phone: '+254722810400', amount: 25000, move_id: inv2.id, student_id: stu1.id, mpesa_receipt: 'SK92OAN77P', result_desc: 'Caution Deposit Settled', state: 'done', company_id: jnr.id });
 
@@ -596,11 +700,18 @@ export function seedOshwal(): void {
   c('op.notice', { name: 'Term 1 Safety Drill Schedule (Fire, Duck-Cover-Hold, Lock-Down)', subject: 'Mandatory Termly Emergency Drills Across All 5 Campuses', target_audience: 'all', high_priority: true, description: '<p>Scheduled safety drills will run across Parklands & Nyali campuses on Friday 10:00 AM.</p>', state: 'published', company_id: oerb.id });
   c('op.circular', { name: 'IGCSE & IAL May/June 2027 Examination Entry Window', circular_type: 'EXM', subject: 'CAIE & Pearson Edexcel Candidate Subject Confirmation', description: '<p>Parents & Year 10/12 learners must confirm subject entries via the Student Portal.</p>', state: 'published', company_id: jnr.id });
 
-  [
-    'Admission-Policy-Final-25.2.21.pdf', 'School-Fees-Policy-Oct-2026.pdf', 'Withdrawal-Policy-2020.doc.pdf',
-    'Consequences-of-Misdemeanor.pdf', 'Substance-Abuse-Prevention-Policy-2019.pdf', 'Guideline-Information-to-Parents-2023-1.pdf',
-    'Media-Consent-Form-Oct-2026.pdf', 'CCTV-Privacy-Policy-Sep-2026.pdf',
-  ].forEach((name) => c('dms.file', { name, directory: 'OERB Policies & Compliance', category: 'policy', extension: 'pdf', is_public_policy: true, company_id: oerb.id }));
+  ([
+    ['Admission-Policy-Final-25.2.21.pdf', 'OERB 7-step intake criteria, sibling priority placement, age cutoff dates, placement assessments, and non-citizen Pupil\'s Pass verification requirements across Nairobi & Mombasa campuses.'],
+    ['School-Fees-Policy-Oct-2026.pdf', 'Termly tuition billing schedules, 5% sibling discount policy, refundable KES 25,000 caution money, M-Pesa Paybill 522522 / KCB bank channels, and installment plan guidelines.'],
+    ['Withdrawal-Policy-2020.doc.pdf', 'Requires one full academic term written notice to the Head of School for caution money refund and clearance certificate issuance; pro-rata fee rules for mid-term transfers.'],
+    ['Consequences-of-Misdemeanor.pdf', 'Restorative student code of conduct, anti-bullying charter, academic integrity expectations, and progressive pastoral & disciplinary review ladder.'],
+    ['Substance-Abuse-Prevention-Policy-2019.pdf', 'Zero-tolerance safeguarding rules on prohibited substances, random pastoral wellness checks, confidential counseling referrals, and parent notification protocols.'],
+    ['Guideline-Information-to-Parents-2023-1.pdf', 'School day timings (07:45–15:20 Primary, 16:30 Secondary), uniform standards, authorized gate pickup ID rules, bus conduct, and parent-teacher communication channels.'],
+    ['Media-Consent-Form-Oct-2026.pdf', 'Kenya Data Protection Act (KDPA 2019) Section 33 parental consent framework governing student photography, school newsletter/website publication, and annual opt-out rights.'],
+    ['CCTV-Privacy-Policy-Sep-2026.pdf', 'Campus perimeter, corridor, and school bus CCTV coverage notices, 30-day encrypted retention, safeguarding access controls, and ODPC Kenya data subject rights.'],
+  ] as const).forEach(([name, content_summary]) =>
+    c('dms.file', { name, directory: 'OERB Policies & Compliance', category: 'policy', extension: 'pdf', is_public_policy: true, content_summary, company_id: oerb.id }),
+  );
 
   const esTpl1 = c('e.sign.template', { name: 'IGCSE 5-Party Private Subject Undertaking', roles_required: 'Student, Parent, HoD, T&L Coordinator, Head of School', policy_code: 'OAN-JNR-PRIV', company_id: jnr.id });
   const esTpl2 = c('e.sign.template', { name: 'OERB Media Consent Form & Liability Waiver (Oct 2026)', roles_required: 'Parent / Guardian', policy_code: 'OERB-MEDIA-26', company_id: oerb.id });
@@ -608,7 +719,7 @@ export function seedOshwal(): void {
 
   c('calendar.online.appointment', { name: 'Parent & Head of School Admissions Interview', code: 'OERB-INT-01', duration_hours: 0.5, staff_in_charge: 'Mrs. Sujata Yanamandra', share_url: '/booking', company_id: jnr.id });
   c('calendar.online.appointment', { name: 'University & Careers Guidance Session (Senior High)', code: 'OAN-CAR-02', duration_hours: 0.75, staff_in_charge: 'Careers Guidance Officer', share_url: '/booking', company_id: snr.id });
-  c('calendar.event', { name: 'OERB Academic Council & Campus Heads Review', location: 'First Parklands Ave Boardroom', course_ids: [cY10.id, cY12AS.id], company_id: oerb.id });
+  c('calendar.event', { name: 'OERB Academic Council & Campus Heads Review', location: 'First Parklands Ave Boardroom', course_ids: [cY10.id, cY12AS.id], is_parent_meeting: false, company_id: oerb.id });
 
   c('op.activity.announcement', { name: 'UK & North America University Fair — Parklands Senior High', opportunity_type: 'university', start_date: '2026-10-15', end_date: '2026-10-16', description: '45% of OAN graduates transition to top global universities; meet Russell Group, Ivy League & Canadian admissions officers.', company_id: snr.id });
   c('op.alumni.group', { name: 'Oshwal Academy Alumni — Class of 2020–2025', graduation_year: 2025, member_count: 640, company_id: oerb.id });
@@ -674,7 +785,7 @@ export function seedOshwal(): void {
     start_date: '2026-11-20T08:00:00Z',
     end_date: '2026-11-21T16:00:00Z',
     duration: 2.0,
-    company_id: snr.id,
+    company_id: jnr.id,
     description: 'Medical leave with doctor certificate.',
     state: 'draft',
   });
@@ -688,20 +799,24 @@ export function seedOshwal(): void {
   c('course.outcome', { name: 'CO1 — Apply Newton Laws & Kinematics to Physical Systems', code: 'CO-PHY-1', course_id: cY10.id, program_outcome_id: po1.id, company_id: jnr.id });
   c('course.credit', { course_id: cY10.id, min_credit: 18, max_credit: 24, academic_year_id: ay.id, company_id: jnr.id });
   c('school.offences', { name: 'Substance Abuse / Prohibited Contraband Zero-Tolerance', code: 'POL-SUB', severity: 'critical', company_id: oerb.id });
-  const gcat = c('grievance.category', { name: 'Pastoral & Safeguarding', sla_days: 1, company_id: oerb.id });
+  const gcat = c('grievance.category', { name: 'Wellbeing & Pastoral Care', sla_days: 1, company_id: oerb.id });
+  c('grievance.category', { name: 'Academic & Homework Help', sla_days: 2, company_id: oerb.id });
+  const gcatLocker = c('grievance.category', { name: 'Classroom & Locker Support', sla_days: 2, company_id: oerb.id });
+  c('grievance.category', { name: 'IT & Portal Support', sla_days: 1, company_id: oerb.id });
   const gteam = c('grievance.team', { name: 'Senior Pastoral SLT Team', company_id: oerb.id });
   c('grievance', {
     name: 'GRV001',
-    subject: 'Parent inquiry regarding Year 10 locker allocation',
+    subject: 'Request for science wing locker assignment',
     grievance_for: 'student',
     student_id: stu1.id,
-    grievance_category_id: gcat.id,
+    grievance_category_id: gcatLocker.id,
     grievance_team_id: gteam.id,
     course_id: cY10.id,
     state: 'submitted',
     company_id: jnr.id,
-    description: 'Student requested assistance with science wing locker assignment.',
+    description: 'I need assistance getting a locker assigned near the Year 10 science wing.',
   });
+  void gcat;
   c('op.scholarship.type', { name: 'OERB Academic Excellence Merit Bursary', code: 'MERIT', max_percentage: 50, company_id: oerb.id });
   c('op.course.tag', { name: 'Cambridge Certified', color: 2, company_id: oerb.id });
   c('op.course.category', { name: 'IGCSE & International A-Level', description: 'CAIE & Pearson Edexcel syllabi', company_id: oerb.id });
@@ -762,7 +877,7 @@ export function seedOshwal(): void {
   const asset1 = c('account.asset.asset', { name: 'Vernier Wireless Physics Sensors Set (Junior High Lab 2)', code: 'AST-LAB-01', category_id: assetCat.id, value: 95000, value_residual: 95000, state: 'open', company_id: jnr.id });
   const reason1 = c('asset.request.reason', { name: 'Replace legacy kinematics dataloggers ahead of May IGCSE practicals.', company_id: oerb.id });
   c('account.asset.request', { name: 'AST-REQ-2026-001', request_for: 'faculty', faculty_id: facKamau.id, requested_asset: 'Vernier Wireless Physics Sensors Set', asset_id: asset1.id, request_reason_id: reason1.id, state: 'approved', company_id: jnr.id });
-  const pay1 = c('account.payment', { name: 'PAY/2026/0001', payment_type: 'inbound', partner_type: 'customer', partner_id: partnerParent.id, student_id: stu1.id, amount: 320000, journal_id: 1, state: 'paid', company_id: jnr.id });
+  const pay1 = c('account.payment', { name: 'PAY/2026/0001', payment_type: 'inbound', partner_type: 'customer', partner_id: partnerParent.id, student_id: stu1.id, amount: 25000, journal_id: 1, state: 'paid', company_id: jnr.id });
   c('account.batch.payment', { name: 'BATCH/2026/0001', batch_type: 'customer', journal_id: 1, payment_ids: [pay1.id], state: 'sent', company_id: oerb.id });
   c('dms.directory', { name: 'OERB Policies & Statutory Compliance', category: 'Governance & Safeguarding', is_root_directory: true, company_id: oerb.id });
   c('spreadsheet.spreadsheet', { name: 'OERB 2026–2027 Term 1 Tuition & Caution Reconciliation.xlsx', category: 'Finance & Bursar', company_id: oerb.id });
@@ -860,6 +975,340 @@ export function seedOshwal(): void {
   c('rating.rating', { res_name: 'TKT/2026/0001', partner_id: partnerParent.id, rating: 5, rating_text: 'top', feedback: 'Fast resolution on Parent Portal login.', company_id: oerb.id });
   c('helpdesk.tag', { name: 'Smartboard / AV', color: 3 });
   void wb1;
+
+  c('hr.payslip', { name: 'Salary Slip - Simon Njoroge - November 2026', number: 'SLIP/2026/11/0006', employee_id: emp4.id, user_id: uSimon.id, date_from: '2026-11-01', date_to: '2026-11-30', contract_type: 'permanent', basic_wage: 95000, allowances: 42000, gross_wage: 137000, paye: 10800, nssf: 1080, nhif: 1400, other_deductions: 0, total_deductions: 13280, net_wage: 123720, payment_method: 'bank', bank_name: 'Standard Chartered Bank Kenya', bank_account_no: '•••• •••• 4589', company_id: mba.id, state: 'done', note: 'November 2026 Academic Faculty Monthly Payroll' });
+  c('hr.payslip', { name: 'Salary Slip - Dr. Kamau Njoroge - November 2026', number: 'SLIP/2026/11/0002', employee_id: emp2.id, user_id: uFac.id, date_from: '2026-11-01', date_to: '2026-11-30', contract_type: 'permanent', basic_wage: 145000, allowances: 55000, gross_wage: 200000, paye: 24500, nssf: 1080, nhif: 1700, other_deductions: 0, total_deductions: 27280, net_wage: 172720, payment_method: 'bank', bank_name: 'Absa Bank Kenya', bank_account_no: '•••• •••• 8821', company_id: jnr.id, state: 'done', note: 'November 2026 Senior Lecturer Payroll' });
+
+  c('hr.leave', { employee_id: emp4.id, user_id: uSimon.id, name: 'Academic Research & Curriculum Planning Leave', date_from: '2026-11-24', date_to: '2026-11-26', number_of_days: 3, holiday_status_id: 1, state: 'validate', company_id: mba.id });
+  c('hr.leave', { employee_id: emp2.id, user_id: uFac.id, name: 'Medical & Dental Appointment', date_from: '2026-11-18', date_to: '2026-11-19', number_of_days: 1, holiday_status_id: 2, state: 'validate', company_id: jnr.id });
+
+  c('helpdesk.ticket', { ticket_seq: 'TKT0001', issue_name: 'Lab 3 Interactive Projector Calibration & Stylus Sync', create_uid: uSimon.id, user_id: uAdmin.id, partner_name: 'Simon Njoroge', email: 'simon24njoroge@gmail.com', team_name: 'hardware', priority: 2, rating_last_value: 5, stage: 'in_progress', company_id: mba.id, start_date: '2026-11-20 09:30', last_updated_date: '2026-11-20 10:15', help_description: 'Need touch calibration and stylus pen battery replacement for Room Lab 3 prior to Grade 10 Physics practical.', active: true });
+
+  // 27. Double-Entry GL Bootstrap, Multi-Bank Feeds, Gateways, Budgets & Hybrid Sync Defaults
+  ensureChartOfAccounts(store, oerb.id);
+  const accBank = findAccountByCodeOrType(store, '101400', 'asset_cash', oerb.id);
+  const accCash = findAccountByCodeOrType(store, '101100', 'asset_cash', oerb.id);
+  const accSusp = findAccountByCodeOrType(store, '101900', 'asset_current', oerb.id);
+  const accTuit = findAccountByCodeOrType(store, '400000', 'income', oerb.id);
+  const accAp = findAccountByCodeOrType(store, '200100', 'liability_payable', oerb.id);
+  const accBankChg = findAccountByCodeOrType(store, '620100', 'expense', oerb.id);
+  const accTaxOut = findAccountByCodeOrType(store, '220100', 'liability_current', oerb.id);
+
+  const curKes = c('res.currency', { name: 'KES', symbol: 'KES', rate: 1, active: true });
+  const curUsd = c('res.currency', { name: 'USD', symbol: '$', rate: 0.0077, active: true });
+  c('res.currency', { name: 'GBP', symbol: '£', rate: 0.0061, active: true });
+  c('res.currency.rate', { currency_id: curKes.id, name: '2026-01-01', rate: 1, company_id: oerb.id });
+  c('res.currency.rate', { currency_id: curUsd.id, name: '2026-01-01', rate: 0.0077, company_id: oerb.id });
+  c('account.tax', { name: 'Standard VAT (16%) — Commercial / Uniforms', type_tax_use: 'sale', amount_type: 'percent', amount: 16, account_id: accTaxOut.id, company_id: oerb.id });
+  c('account.journal', { name: 'General & Miscellaneous Ledger', code: 'MISC', type: 'general', default_account_id: accTuit.id, company_id: oerb.id });
+
+  for (const j of store.all('account.journal')) {
+    if (j.type === 'bank') { j.default_account_id = accBank.id; j.suspense_account_id = accSusp.id; j.bank_id = bnk1.id; }
+    else if (j.type === 'cash') { j.default_account_id = accCash.id; j.suspense_account_id = accSusp.id; }
+    else if (j.type === 'sale') { j.default_account_id = accTuit.id; }
+    else if (j.type === 'purchase') { j.default_account_id = accAp.id; }
+  }
+
+  // 27b. Multi-Child Family Seed (Twins in Same Grade + Younger Sibling in Primary Campus + Parent Meetings)
+  // Appended here so stu1..stu4 & existing invoice/partner IDs remain 100% unchanged for existing tests.
+  const bY10W = c('op.batch', { name: 'Year 10 — Stream West', code: 'Y10-W', course_id: cY10.id, start_date: '2026-09-01', end_date: '2027-07-18', max_students: 24, staff_count: 2, class_teacher_id: facKamau.id, classroom_id: cr1.id, academic_year_id: ay.id, company_id: jnr.id });
+  const partnerStu5 = c('res.partner', { name: 'Kabir R. Shah', is_student: true, email: 'kabir.shah@oshwalacademy.sc.ke', phone: '+254 722 810 402', street: '2nd Parklands Avenue', city: 'Nairobi', company_id: jnr.id });
+  const stu5 = c('op.student', {
+    gr_no: 'OAN/2026/0005', title: 'Mr.', first_name: 'Kabir', middle_name: 'R.', last_name: 'Shah',
+    email: 'kabir.shah@oshwalacademy.sc.ke', phone: '+254 722 810 402', gender: 'm', birth_date: '2011-04-14',
+    blood_group: 'O+', course_id: cY10.id, batch_id: bY10W.id, program_id: pIgcse.id, citizenship: 'kenyan', nationality: 1,
+    street: '2nd Parklands Avenue', city: 'Nairobi', partner_id: partnerStu5.id, parent_ids: [parentRajesh.id],
+    barcode: 'OAN-0005', pin: '1005', company_id: jnr.id,
+  });
+
+  const partnerStu6 = c('res.partner', { name: 'Ananya R. Shah', is_student: true, email: 'ananya.shah@oshwalacademy.sc.ke', phone: '+254 722 810 400', street: '2nd Parklands Avenue', city: 'Nairobi', company_id: pri.id });
+  const stu6 = c('op.student', {
+    gr_no: 'OAN/2026/0006', title: 'Miss', first_name: 'Ananya', middle_name: 'R.', last_name: 'Shah',
+    email: 'ananya.shah@oshwalacademy.sc.ke', phone: '+254 722 810 400', gender: 'f', birth_date: '2016-06-18',
+    blood_group: 'A+', course_id: cY5.id, batch_id: bY5B.id, program_id: pPri.id, citizenship: 'kenyan', nationality: 1,
+    street: '2nd Parklands Avenue', city: 'Nairobi', partner_id: partnerStu6.id, parent_ids: [parentRajesh.id],
+    barcode: 'OAN-0006', pin: '1006', company_id: pri.id,
+  });
+  store.write('op.parent', parentRajesh.id, { student_ids: [stu1.id, stu5.id, stu6.id] }, 1, false);
+
+  // Twin Kabir R. Shah (Year 10 Junior High — same grade & birthday as Aarav, parallel Stream West)
+  const todayIso = new Date().toISOString().slice(0, 10);
+  c('op.session', { name: 'Dr. Kamau Njoroge: Physics (IGCSE — West) 09:00–09:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10W.id, subject_id: subRecords[7].id, classroom_id: cr1.id, days: 'monday', timing_slot: '09:00-09:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Mathematics (IGCSE — West) 10:15–11:00', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10W.id, subject_id: subRecords[1].id, classroom_id: cr1.id, days: 'tuesday', timing_slot: '10:15-11:00', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Ms. Amina Hassan: English Language (IGCSE — West) 08:00–08:45', faculty_id: facAmina.id, course_id: cY10.id, batch_id: bY10W.id, subject_id: subRecords[0].id, classroom_id: cr1.id, days: 'wednesday', timing_slot: '08:00-08:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Chemistry Lab (IGCSE — West) 14:00–14:45', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10W.id, subject_id: subRecords[8].id, classroom_id: cr1.id, days: 'thursday', timing_slot: '14:00-14:45', state: 'confirm', company_id: jnr.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Computer Science (IGCSE — West) 11:15–12:00', faculty_id: facKamau.id, course_id: cY10.id, batch_id: bY10W.id, subject_id: subRecords[10].id, classroom_id: cr1.id, days: 'friday', timing_slot: '11:15-12:00', state: 'confirm', company_id: jnr.id });
+  const attRegKabir = c('op.attendance.register', { name: 'Year 10 Stream West Morning Roll Call', code: 'OAN-Y10W-REG', course_id: cY10.id, batch_id: bY10W.id, class_teacher_id: facKamau.id, slot_id: slotMorning.id, subject_id: subRecords[7].id, auto_create: true, auto_create_type: 'daily', company_id: jnr.id });
+  c('op.attendance.sheet', {
+    name: `OAN-Y10W-${todayIso}`, register_id: attRegKabir.id, course_id: cY10.id, batch_id: bY10W.id,
+    slot_id: slotMorning.id, faculty_id: facKamau.id, state: 'done', company_id: jnr.id,
+    attendance_line: [{ student_id: stu5.id, present: true, remark: 'On time', state: 'done', company_id: jnr.id }],
+  });
+  c('op.assignment.sub.line', {
+    assignment_id: asg1.id, student_id: stu5.id, marks: 85, penalty: 0, obtained_mark: 85,
+    submission_date: '2026-11-18',
+    description: 'Completed 5 pendulum string lengths (0.25 m to 1.00 m) and derived g = 9.72 m/s².',
+    note: 'Good lab method Kabir! Include uncertainty error bars on your next graph.',
+    state: 'accept', company_id: jnr.id,
+  });
+  c('op.exam.attendees', { exam_id: ex1.id, student_id: stu5.id, room_id: exRoom.id, marks: 84, grade: '8', status: 'present', company_id: jnr.id });
+  const gb5 = c('gradebook.gradebook', { name: 'GB/OAN/Y10/0005', student_id: stu5.id, course_id: cY10.id, academic_year_id: ay.id, grade_scale_id: gsIgcse.id, percentage: 84, grade: '8', state: 'publish', company_id: jnr.id });
+  c('gradebook.line', { gradebook_id: gb5.id, subject_id: subRecords[7].id, term_id: t1.id, assignment_name: 'Pendulum Investigation + Mock', calculated_score: 84, final_grade: '8', company_id: jnr.id });
+  c('op.subject.registration', {
+    student_id: stu5.id, course_id: cY10.id, batch_id: bY10W.id,
+    compulsory_subject_ids: [subRecords[0].id, subRecords[1].id, subRecords[2].id],
+    elective_subject_ids: [subRecords[7].id, subRecords[8].id, subRecords[10].id, subRecords[13].id, subRecords[14].id, subRecords[16].id],
+    state: 'approved', company_id: jnr.id,
+  });
+  const inv3 = c('account.move', {
+    name: 'INV/2026/0003', move_type: 'out_invoice', partner_id: partnerStu5.id, student_id: stu5.id, fee_category: 'tuition',
+    invoice_date: '2026-08-27', date: '2026-08-27', invoice_date_due: '2026-09-10',
+    line_description: 'Term 1 Tuition Fee — Year 10 IGCSE (5% Sibling Discount Applied)',
+    amount_total: 290000, amount_residual: 290000, etims_cu_no: 'ETIMS-KE-000103', state: 'posted', payment_state: 'not_paid',
+    company_id: jnr.id, narration: '5% OERB Sibling Discount applied. Pay via M-Pesa Paybill 522522 Account OAN/2026/0005.',
+  });
+  c('account.move.line', { move_id: inv3.id, name: 'Term 1 Tuition Fee — Year 10 IGCSE (5% Sibling Discount)', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 290000, price_subtotal: 290000, company_id: jnr.id });
+  c('op.transportation.agreement', { partner_id: partnerStu5.id, student_id: stu5.id, route_register_id: rtReg1.id, route_id: rt1.id, stop_id: stop1.id, plan_id: cPlan1.id, monthly_fee: 18500, state: 'done', company_id: jnr.id });
+  c('op.health', { student_id: stu5.id, height_cm: 167, weight_kg: 56, vaccination_status: 'complete', blood_group: 'O+', clinic_notes: 'Mild seasonal pollen allergy (non-anaphylactic). Cleared for all sports.', company_id: jnr.id });
+  c('e.sign.request', { template_id: esTpl2.id, signer_name: 'Mr. Rajesh Shah', signer_email: 'parent@oshwalacademy.sc.ke', student_id: stu5.id, signers_summary: 'Parent / Guardian', state: 'sent', company_id: jnr.id });
+
+  // Younger Sibling Ananya R. Shah (Year 5 Primary — Different Grade & Different Campus!)
+  const priSubEng = c('op.subject', { name: 'English — Cambridge Primary', code: 'PRI-ENG', subject_type: 'compulsory', course_id: cY5.id, company_id: pri.id });
+  const priSubMth = c('op.subject', { name: 'Mathematics — Cambridge Primary', code: 'PRI-MTH', subject_type: 'compulsory', course_id: cY5.id, company_id: pri.id });
+  const priSubSci = c('op.subject', { name: 'Science — Cambridge Primary', code: 'PRI-SCI', subject_type: 'compulsory', course_id: cY5.id, company_id: pri.id });
+  const priSubSwa = c('op.subject', { name: 'Kiswahili — Primary', code: 'PRI-SWA', subject_type: 'compulsory', course_id: cY5.id, company_id: pri.id });
+  c('op.subject.registration', {
+    student_id: stu6.id, course_id: cY5.id, batch_id: bY5B.id,
+    compulsory_subject_ids: [priSubEng.id, priSubMth.id, priSubSci.id, priSubSwa.id],
+    elective_subject_ids: [],
+    state: 'approved', company_id: pri.id,
+  });
+  c('op.session', { name: 'Ms. Amina Hassan: English — Cambridge Primary 08:15–09:00', faculty_id: facAmina.id, course_id: cY5.id, batch_id: bY5B.id, subject_id: priSubEng.id, days: 'monday', timing_slot: '08:15-09:00', state: 'confirm', company_id: pri.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Mathematics — Cambridge Primary 09:15–10:00', faculty_id: facKamau.id, course_id: cY5.id, batch_id: bY5B.id, subject_id: priSubMth.id, days: 'tuesday', timing_slot: '09:15-10:00', state: 'confirm', company_id: pri.id });
+  c('op.session', { name: 'Dr. Kamau Njoroge: Science — Cambridge Primary 10:30–11:15', faculty_id: facKamau.id, course_id: cY5.id, batch_id: bY5B.id, subject_id: priSubSci.id, days: 'wednesday', timing_slot: '10:30-11:15', state: 'confirm', company_id: pri.id });
+  c('op.session', { name: 'Ms. Amina Hassan: Kiswahili — Primary 11:30–12:15', faculty_id: facAmina.id, course_id: cY5.id, batch_id: bY5B.id, subject_id: priSubSwa.id, days: 'thursday', timing_slot: '11:30-12:15', state: 'confirm', company_id: pri.id });
+  c('op.session', { name: 'Ms. Amina Hassan: Primary Reading & Eco Club 14:00–14:45', faculty_id: facAmina.id, course_id: cY5.id, batch_id: bY5B.id, subject_id: priSubEng.id, days: 'friday', timing_slot: '14:00-14:45', state: 'confirm', company_id: pri.id });
+
+  const attRegPri = c('op.attendance.register', { name: 'Year 5 Stream B Primary Morning Roll Call', code: 'OAN-Y5B-REG', course_id: cY5.id, batch_id: bY5B.id, class_teacher_id: facAmina.id, slot_id: slotMorning.id, subject_id: priSubEng.id, auto_create: true, auto_create_type: 'daily', company_id: pri.id });
+  c('op.attendance.sheet', {
+    name: `OAN-Y5B-${todayIso}`, register_id: attRegPri.id, course_id: cY5.id, batch_id: bY5B.id,
+    slot_id: slotMorning.id, faculty_id: facAmina.id, state: 'done', company_id: pri.id,
+    attendance_line: [{ student_id: stu6.id, present: true, remark: 'On time — Primary Campus', state: 'done', company_id: pri.id }],
+  });
+  const gb6 = c('gradebook.gradebook', { name: 'GB/OAN/Y5/0006', student_id: stu6.id, course_id: cY5.id, academic_year_id: ay.id, grade_scale_id: gsEyfs.id, percentage: 89, grade: 'Exceeding Expectation', state: 'publish', company_id: pri.id });
+  c('gradebook.line', { gradebook_id: gb6.id, subject_id: priSubEng.id, term_id: t1.id, assignment_name: 'Term 1 Cambridge Primary Checkpoint', calculated_score: 89, final_grade: 'Exceeding Expectation', company_id: pri.id });
+  const inv4 = c('account.move', {
+    name: 'INV/2026/0004', move_type: 'out_invoice', partner_id: partnerStu6.id, student_id: stu6.id, fee_category: 'tuition',
+    invoice_date: '2026-08-27', date: '2026-08-27', invoice_date_due: '2026-09-10',
+    line_description: 'Term 1 Tuition Fee — Year 5 Primary (5% Sibling Discount Applied)',
+    amount_total: 245000, amount_residual: 245000, etims_cu_no: 'ETIMS-KE-000104', state: 'posted', payment_state: 'not_paid',
+    company_id: pri.id, narration: '5% OERB Sibling Discount applied. Pay via M-Pesa Paybill 522522 Account OAN/2026/0006.',
+  });
+  c('account.move.line', { move_id: inv4.id, name: 'Term 1 Tuition Fee — Year 5 Primary (5% Sibling Discount)', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 245000, price_subtotal: 245000, company_id: pri.id });
+  c('op.transportation.agreement', { partner_id: partnerStu6.id, student_id: stu6.id, route_register_id: rtReg1.id, route_id: rt1.id, stop_id: stop1.id, plan_id: cPlan1.id, monthly_fee: 18500, state: 'done', company_id: pri.id });
+  c('op.health', { student_id: stu6.id, height_cm: 138, weight_kg: 32, vaccination_status: 'complete', blood_group: 'A+', clinic_notes: 'No known allergies. Primary Infirmary Term 1 wellness check completed.', company_id: pri.id });
+  const esTpl3 = c('e.sign.template', { name: 'Primary School Trip & Emergency Medical Consent (KDPA 2019)', roles_required: 'Parent / Guardian', policy_code: 'OERB-TRIP-26', company_id: pri.id });
+  c('e.sign.request', { template_id: esTpl3.id, signer_name: 'Mr. Rajesh Shah', signer_email: 'parent@oshwalacademy.sc.ke', student_id: stu6.id, signers_summary: 'Parent / Guardian', state: 'sent', company_id: pri.id });
+
+  // Parent-Teacher Meetings (visible in Parent Portal Meetings Hub; staff council event stays hidden!)
+  c('calendar.event', {
+    name: 'Academic Progress Consultation — IGCSE Physics (Dr. Kamau Njoroge)',
+    start_date: '2026-12-03 14:30:00',
+    location: 'Parklands Junior High — Room JNR-104 (In-Person)',
+    student_id: stu1.id,
+    parent_id: parentRajesh.id,
+    is_parent_meeting: true,
+    state: 'confirmed',
+    description: 'Review Aarav\'s Term 1 IGCSE Physics practical results and May/June exam readiness.',
+    company_id: jnr.id,
+  });
+  c('calendar.event', {
+    name: 'Primary Term 1 Parents\' Evening — Year 5 Stream B (Ms. Amina Hassan)',
+    start_date: '2026-12-05 10:00:00',
+    location: 'Online (Google Meet / Zoom)',
+    student_id: stu6.id,
+    parent_id: parentRajesh.id,
+    is_parent_meeting: true,
+    state: 'confirmed',
+    description: 'Discuss Ananya\'s Cambridge Primary English & Reading milestones.',
+    company_id: pri.id,
+  });
+
+  // 27c. Full Kenya Multi-Role Ecosystem: Specialist Staff (Bursar, Librarian, Nurse, Transport), 3rd Teacher & 3 Additional Multi-Balance Families
+  // Appended before GL posting so all existing IDs (stu1..6, inv1..4, rAdmin..rLibrarian, uAdmin..uSimon) stay 100% preserved!
+  const rBursar = c('res.users.role', { name: 'School Bursar / Accountant', code: 'ROLE-BURSAR', base_role: 'backoffice', comment: 'Full Finance, Accounting, M-Pesa/Bank Reconciliation & Payroll; blocked from Gradebooks & KDPA Medical.', active: true });
+  const rNurse = c('res.users.role', { name: 'School Nurse / Infirmary Officer', code: 'ROLE-NURSE', base_role: 'backoffice', comment: 'Exclusive KDPA 2019 custodian of Student Health & IED Clinical Logs; blocked from Finance, Exams & Admissions.', active: true });
+  const rTransport = c('res.users.role', { name: 'Transport & Fleet Coordinator', code: 'ROLE-TRANSPORT', base_role: 'backoffice', comment: 'Bus Routes, Vehicles, Boarding Manifests & Gate Pickup Passes; blocked from Finance, Grades & Medical.', active: true });
+
+  // Configure Bursar: Finance & Accounting + Student/Parent read-only lookup; ZERO Gradebook/Exams/Health(KDPA)/Admissions
+  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rBursar.id)) {
+    const g = String(line.module_group || '');
+    const m = String(line.model_name || '');
+    if (g === 'Finance & Accounting' || m === 'hr.payslip' || m === 'hr.expense') {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: m !== 'account.move' }, 1, false);
+    } else if (m === 'op.student' || m === 'op.parent' || m === 'res.partner' || m === 'op.course' || m === 'op.batch' || coreSafeReadModels.has(m)) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else {
+      store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    }
+  }
+  // Configure School Nurse (KDPA 2019): Health & Infirmary (KDPA) full write + Student/Parent/Leave/Dept read (for SIS Infirmary menu); ZERO Finance/Exams/HR/Admissions
+  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rNurse.id)) {
+    const g = String(line.module_group || '');
+    const m = String(line.model_name || '');
+    if (g === 'Health & Infirmary (KDPA)') {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: false }, 1, false);
+    } else if (m === 'op.student' || m === 'op.parent' || m === 'student.leave.request' || m === 'op.department' || m === 'res.partner' || coreSafeReadModels.has(m)) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else {
+      store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    }
+  }
+  // Configure Transport Officer: Fleet & Transport full write + Student/Parent read; ZERO Finance/Exams/HR/Health(KDPA)/Admissions
+  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rTransport.id)) {
+    const m = String(line.model_name || '');
+    if (m.startsWith('op.route') || m.startsWith('op.stop') || m === 'op.vehicle' || m.startsWith('op.transportation') || m === 'cost.plan' || m === 'op.cost.plan' || m.startsWith('fleet.')) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: true, perm_create: true, perm_unlink: false }, 1, false);
+    } else if (m === 'op.student' || m === 'op.parent' || m === 'res.partner' || coreSafeReadModels.has(m)) {
+      store.write('ir.model.access', line.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    } else {
+      store.write('ir.model.access', line.id, { perm_read: false, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+    }
+  }
+  // Also ensure Backoffice/Registrar cannot tamper with KDPA medical records? Keep Backoffice read-only on op.health, no write!
+  for (const line of store.all('ir.model.access').filter((l) => Number(l.role_id) === rBackoffice.id && String(l.module_group) === 'Health & Infirmary (KDPA)')) {
+    store.write('ir.model.access', line.id, { perm_read: true, perm_write: false, perm_create: false, perm_unlink: false }, 1, false);
+  }
+  [rBursar.id, rNurse.id, rTransport.id, rLibrarian.id].forEach((rid) => store.recomputeRoleCounts(rid));
+
+  // Specialist Staff HR Employees & User Accounts + 3rd Teacher (Ms. Amina Hassan)
+  const empBursar = c('hr.employee', { name: 'Mr. Peter Kamau', job_title: 'Senior School Bursar & Accountant', department_id: hrDepAcad.id, work_email: 'bursar@oshwalacademy.sc.ke', employee_type: 'admin', gender: 'm', police_clearance_no: 'DCI-PCC-2026-3101', police_clearance_expiry: '2027-09-30', dbs_verified: true, company_id: oerb.id });
+  const empLib = c('hr.employee', { name: 'Ms. Grace Wambui', job_title: 'Head Campus Librarian', department_id: hrDepAcad.id, work_email: 'librarian@oshwalacademy.sc.ke', employee_type: 'support', gender: 'f', police_clearance_no: 'DCI-PCC-2026-3102', police_clearance_expiry: '2027-09-30', dbs_verified: true, company_id: jnr.id });
+  const empNurse = c('hr.employee', { name: 'Nurse Beatrice Otieno', job_title: 'Registered School Nurse (Infirmary Lead)', department_id: hrDepClin.id, work_email: 'nurse@oshwalacademy.sc.ke', employee_type: 'support', gender: 'f', police_clearance_no: 'DCI-PCC-2026-3103', police_clearance_expiry: '2027-10-15', dbs_verified: true, company_id: oerb.id });
+  const empTrans = c('hr.employee', { name: 'Mr. Joseph Mutua', job_title: 'Transport & Fleet Operations Coordinator', department_id: hrDepAcad.id, work_email: 'transport@oshwalacademy.sc.ke', employee_type: 'support', gender: 'm', police_clearance_no: 'DCI-PCC-2026-3104', police_clearance_expiry: '2027-10-15', dbs_verified: true, company_id: oerb.id });
+  const empAmina = c('hr.employee', { name: 'Ms. Amina Hassan', job_title: 'Primary & IGCSE Languages Teacher', department_id: hrDepAcad.id, work_email: 'amina.hassan@oshwalacademy.sc.ke', employee_type: 'faculty', gender: 'f', police_clearance_no: 'DCI-PCC-2026-7732', police_clearance_expiry: '2027-08-20', dbs_verified: true, company_id: pri.id });
+
+  c('res.users', { name: 'Mr. Peter Kamau (Bursar)', login: 'bursar@oshwalacademy.sc.ke', role: 'backoffice', role_id: rBursar.id, employee_id: empBursar.id, company_id: oerb.id, company_ids: [oerb.id, nur.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
+  c('res.users', { name: 'Ms. Grace Wambui (Librarian)', login: 'librarian@oshwalacademy.sc.ke', role: 'faculty', role_id: rLibrarian.id, employee_id: empLib.id, company_id: jnr.id, company_ids: [oerb.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
+  c('res.users', { name: 'Nurse Beatrice Otieno (Infirmary)', login: 'nurse@oshwalacademy.sc.ke', role: 'backoffice', role_id: rNurse.id, employee_id: empNurse.id, company_id: oerb.id, company_ids: [oerb.id, nur.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
+  c('res.users', { name: 'Mr. Joseph Mutua (Transport)', login: 'transport@oshwalacademy.sc.ke', role: 'backoffice', role_id: rTransport.id, employee_id: empTrans.id, company_id: oerb.id, company_ids: [oerb.id, nur.id, pri.id, jnr.id, snr.id, mba.id], is_demo: true });
+  const uAmina = c('res.users', { name: 'Ms. Amina Hassan', login: 'amina.hassan@oshwalacademy.sc.ke', role: 'faculty', role_id: rTeacherClean.id, faculty_id: facAmina.id, employee_id: empAmina.id, company_id: pri.id, company_ids: [pri.id, jnr.id], is_demo: true });
+  store.write('op.faculty', facAmina.id, { user_id: uAmina.id, emp_id: empAmina.id, company_id: pri.id }, 1, false);
+
+  // Family 2 — Patel Family (Zara Patel, Year 12 Senior High): Paid-in-Full + KES 15,000 Advance Overpayment Credit Carry-Forward!
+  const partnerPatel = c('res.partner', { name: 'Mrs. Meera Patel', is_parent: true, email: 'parent.patel@oshwalacademy.sc.ke', phone: '+254 734 221 901', street: 'Westlands Lane', city: 'Nairobi', company_id: snr.id });
+  const parentPatel = c('op.parent', { name: 'Mrs. Meera Patel', relationship_id: relParent.id, email: 'parent.patel@oshwalacademy.sc.ke', mobile: '+254 734 221 901', partner_id: partnerPatel.id, student_ids: [stu2.id], company_id: snr.id });
+  const partnerStu2 = c('res.partner', { name: 'Zara Patel', is_student: true, email: 'zara.patel@oshwalacademy.sc.ke', phone: '+254 734 221 900', street: 'Westlands Lane', city: 'Nairobi', company_id: snr.id });
+  const uStu2 = c('res.users', { name: 'Zara Patel', login: 'zara.patel@oshwalacademy.sc.ke', role: 'student', student_id: stu2.id, company_id: snr.id, company_ids: [snr.id], is_demo: true });
+  const uParPatel = c('res.users', { name: 'Mrs. Meera Patel', login: 'parent.patel@oshwalacademy.sc.ke', role: 'parent', parent_id: parentPatel.id, student_id: stu2.id, company_id: snr.id, company_ids: [snr.id], is_demo: true });
+  store.write('op.student', stu2.id, { partner_id: partnerStu2.id, parent_ids: [parentPatel.id], user_id: uStu2.id }, 1, false);
+  store.write('op.parent', parentPatel.id, { user_id: uParPatel.id }, 1, false);
+  const invZara = c('account.move', {
+    name: 'INV/2026/0005', move_type: 'out_invoice', partner_id: partnerStu2.id, student_id: stu2.id, fee_category: 'tuition',
+    invoice_date: '2026-08-25', date: '2026-08-25', invoice_date_due: '2026-09-10',
+    line_description: 'Term 1 Tuition Fee — Year 12 AS-Level (OAN Senior High)',
+    amount_total: 410000, amount_residual: 0, state: 'posted', payment_state: 'paid', company_id: snr.id,
+  });
+  c('account.move.line', { move_id: invZara.id, name: 'Term 1 Tuition Fee — Year 12 AS-Level', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 410000, price_subtotal: 410000, company_id: snr.id });
+  c('account.payment', { name: 'PAY/2026/0002', payment_type: 'inbound', partner_type: 'customer', partner_id: partnerPatel.id, student_id: stu2.id, move_id: invZara.id, amount: 425000, journal_id: 1, state: 'paid', memo: 'Term 1 Full Payment + KES 15,000 Term 2 Advance Credit', company_id: snr.id });
+  c('payment.transaction', { reference: 'KCB-PATEL-425K', provider: 'bank_transfer', phone: '+254734221901', amount: 425000, move_id: invZara.id, student_id: stu2.id, mpesa_receipt: 'KCB984210P', result_desc: 'Full Settlement + KES 15,000 Advance Credit', state: 'done', company_id: snr.id });
+  c('op.health', { student_id: stu2.id, height_cm: 164, weight_kg: 54, vaccination_status: 'complete', blood_group: 'A+', clinic_notes: 'Cleared for Sixth Form athletics & international trips.', company_id: snr.id });
+
+  // Family 3 — Doshi Family (Neel Doshi, Mombasa Year 10): Prior-Term Arrears + Partial Payment + Unallocated M-Pesa Suspense!
+  const partnerDoshi = c('res.partner', { name: 'Mr. Dev Doshi', is_parent: true, email: 'parent.doshi@oshwalacademy.sc.ke', phone: '+254 722 310 550', street: 'Nyali Links Road', city: 'Mombasa', company_id: mba.id });
+  const parentDoshi = c('op.parent', { name: 'Mr. Dev Doshi', relationship_id: relParent.id, email: 'parent.doshi@oshwalacademy.sc.ke', mobile: '+254 722 310 550', partner_id: partnerDoshi.id, student_ids: [stu3.id], company_id: mba.id });
+  const partnerStu3 = c('res.partner', { name: 'Neel Doshi', is_student: true, email: 'neel.doshi@oshwalacademy.sc.ke', phone: '+254 722 310 555', street: 'Nyali Links Road', city: 'Mombasa', company_id: mba.id });
+  const uStu3 = c('res.users', { name: 'Neel Doshi', login: 'neel.doshi@oshwalacademy.sc.ke', role: 'student', student_id: stu3.id, company_id: mba.id, company_ids: [mba.id], is_demo: true });
+  const uParDoshi = c('res.users', { name: 'Mr. Dev Doshi', login: 'parent.doshi@oshwalacademy.sc.ke', role: 'parent', parent_id: parentDoshi.id, student_id: stu3.id, company_id: mba.id, company_ids: [mba.id], is_demo: true });
+  store.write('op.student', stu3.id, { partner_id: partnerStu3.id, parent_ids: [parentDoshi.id], user_id: uStu3.id }, 1, false);
+  store.write('op.parent', parentDoshi.id, { user_id: uParDoshi.id }, 1, false);
+  const invNeelArrears = c('account.move', {
+    name: 'INV/2026/0006', move_type: 'out_invoice', partner_id: partnerStu3.id, student_id: stu3.id, fee_category: 'tuition',
+    invoice_date: '2026-05-10', date: '2026-05-10', invoice_date_due: '2026-06-15',
+    line_description: 'Prior-Term Arrears Balance — Term 3 2025/26 (OAM Mombasa)',
+    amount_total: 45000, amount_residual: 45000, state: 'posted', payment_state: 'not_paid', company_id: mba.id,
+  });
+  c('account.move.line', { move_id: invNeelArrears.id, name: 'Prior-Term Arrears Balance — OAM Mombasa', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 45000, price_subtotal: 45000, company_id: mba.id });
+  const invNeelCurr = c('account.move', {
+    name: 'INV/2026/0007', move_type: 'out_invoice', partner_id: partnerStu3.id, student_id: stu3.id, fee_category: 'tuition',
+    invoice_date: '2026-08-27', date: '2026-08-27', invoice_date_due: '2026-09-12',
+    line_description: 'Term 1 Tuition Fee — Mombasa Year 10 IGCSE (Partially Paid)',
+    amount_total: 295000, amount_residual: 145000, state: 'posted', payment_state: 'partial', company_id: mba.id,
+  });
+  c('account.move.line', { move_id: invNeelCurr.id, name: 'Term 1 Tuition Fee — Mombasa Year 10 IGCSE', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 295000, price_subtotal: 295000, company_id: mba.id });
+  c('account.payment', { name: 'PAY/2026/0003', payment_type: 'inbound', partner_type: 'customer', partner_id: partnerDoshi.id, student_id: stu3.id, move_id: invNeelCurr.id, amount: 150000, journal_id: 1, state: 'paid', memo: 'M-Pesa Partial Installment 1 (Mombasa)', company_id: mba.id });
+  c('payment.transaction', { reference: 'MPE-DOSHI-150K', provider: 'mpesa', phone: '+254722310550', amount: 150000, move_id: invNeelCurr.id, student_id: stu3.id, mpesa_receipt: 'SL44OAM150', result_desc: 'Partial Tuition Installment Settled', state: 'done', company_id: mba.id });
+  c('op.health', { student_id: stu3.id, height_cm: 165, weight_kg: 55, vaccination_status: 'complete', blood_group: 'B+', clinic_notes: 'Mild exercise asthma — carries Salbutamol inhaler in PE bag.', company_id: mba.id });
+  const gbNeel = c('gradebook.gradebook', { name: 'GB/OAM/Y10/0003', student_id: stu3.id, course_id: cMbaIgcse.id, academic_year_id: ay.id, grade_scale_id: gsIgcse.id, percentage: 76, grade: '7', state: 'publish', company_id: mba.id });
+  c('gradebook.line', { gradebook_id: gbNeel.id, subject_id: subRecords[7].id, term_id: t1.id, assignment_name: 'Mombasa IGCSE Physics Term 1 Test', calculated_score: 76, final_grade: '7', company_id: mba.id });
+  c('op.session', { name: 'Simon Njoroge: Mombasa IGCSE Physics 08:00–08:45', faculty_id: facSimon.id, course_id: cMbaIgcse.id, batch_id: bMba10.id, subject_id: subRecords[7].id, days: 'monday', timing_slot: '08:00-08:45', state: 'confirm', company_id: mba.id });
+
+  // Family 4 — Mehta Family (Diya Mehta, Year 5 Primary, IED Support): 50% Merit Bursary Credit Note + Remainder Paid = KES 0.00 Cleared!
+  const partnerMehta = c('res.partner', { name: 'Mrs. Kavita Mehta', is_parent: true, email: 'parent.mehta@oshwalacademy.sc.ke', phone: '+254 725 400 311', street: '3rd Parklands Avenue', city: 'Nairobi', company_id: pri.id });
+  const parentMehta = c('op.parent', { name: 'Mrs. Kavita Mehta', relationship_id: relParent.id, email: 'parent.mehta@oshwalacademy.sc.ke', mobile: '+254 725 400 311', partner_id: partnerMehta.id, student_ids: [stu4.id], company_id: pri.id });
+  const partnerStu4 = c('res.partner', { name: 'Diya Mehta', is_student: true, email: 'diya.mehta@oshwalacademy.sc.ke', phone: '+254 725 400 310', street: '3rd Parklands Avenue', city: 'Nairobi', company_id: pri.id });
+  const uParMehta = c('res.users', { name: 'Mrs. Kavita Mehta', login: 'parent.mehta@oshwalacademy.sc.ke', role: 'parent', parent_id: parentMehta.id, student_id: stu4.id, company_id: pri.id, company_ids: [pri.id], is_demo: true });
+  store.write('op.student', stu4.id, { partner_id: partnerStu4.id, parent_ids: [parentMehta.id] }, 1, false);
+  store.write('op.parent', parentMehta.id, { user_id: uParMehta.id }, 1, false);
+  const invDiya = c('account.move', {
+    name: 'INV/2026/0008', move_type: 'out_invoice', partner_id: partnerStu4.id, student_id: stu4.id, fee_category: 'tuition',
+    invoice_date: '2026-08-26', date: '2026-08-26', invoice_date_due: '2026-09-10',
+    line_description: 'Term 1 Tuition Fee — Year 5 Primary & IED Support',
+    amount_total: 245000, amount_residual: 0, state: 'posted', payment_state: 'paid', company_id: pri.id,
+  });
+  c('account.move.line', { move_id: invDiya.id, name: 'Term 1 Tuition Fee — Year 5 Primary & IED Support', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 245000, price_subtotal: 245000, company_id: pri.id });
+  const cnDiya = c('account.move', {
+    name: 'RINV/2026/0001', move_type: 'out_refund', partner_id: partnerStu4.id, student_id: stu4.id, fee_category: 'tuition',
+    invoice_date: '2026-08-28', date: '2026-08-28', invoice_date_due: '2026-09-10',
+    line_description: 'OERB 50% Merit & Inclusive Education Bursary Waiver (Approved Board Minute #OERB-26-44)',
+    amount_total: 122500, amount_residual: 0, state: 'posted', payment_state: 'paid', company_id: pri.id,
+  });
+  c('account.move.line', { move_id: cnDiya.id, name: 'OERB 50% Merit Bursary Credit Note', account_name: '400000 Academic Tuition Revenue', quantity: 1, price_unit: 122500, price_subtotal: 122500, company_id: pri.id });
+  c('account.payment', { name: 'PAY/2026/0004', payment_type: 'inbound', partner_type: 'customer', partner_id: partnerMehta.id, student_id: stu4.id, move_id: invDiya.id, amount: 122500, journal_id: 1, state: 'paid', memo: 'Net 50% Balance Paid After Bursary Waiver', company_id: pri.id });
+  c('payment.transaction', { reference: 'MPE-MEHTA-122K', provider: 'mpesa', phone: '+254725400311', amount: 122500, move_id: invDiya.id, student_id: stu4.id, mpesa_receipt: 'SM88OAN122', result_desc: 'Account Cleared After 50% Bursary', state: 'done', company_id: pri.id });
+  c('op.health', { student_id: stu4.id, height_cm: 136, weight_kg: 31, vaccination_status: 'complete', blood_group: 'AB+', clinic_notes: 'IED Occupational Therapy twice weekly; nut-free dining table protocol active.', company_id: pri.id });
+
+  // Upgrade seeded posted invoices to strictly balanced double-entry GL items
+  for (const mv of store.all('account.move')) {
+    if (mv.state === 'posted') {
+      buildAndVerifyBalancedMoveLines(store, mv, 1);
+      mv.inalterable_hash = computeInalterableHash(store, mv);
+    }
+  }
+
+  const mpesaJournal = store.all('account.journal').find((j) => j.type === 'bank');
+  const accOutRec = findAccountByCodeOrType(store, '101500', 'asset_current', oerb.id);
+  const accOutPay = findAccountByCodeOrType(store, '101510', 'liability_current', oerb.id);
+  const bankAccRec = c('res.partner.bank', { acc_number: '110022334455', bank_id: bnk1.id, partner_id: store.all('res.partner')[0]?.id ?? 1, company_id: oerb.id });
+  if (mpesaJournal) mpesaJournal.bank_account_id = bankAccRec.id;
+
+  const provMpesa = c('payment.provider', { name: 'Safaricom M-Pesa Express (Daraja 3.0)', code: 'mpesa_daraja', driver: 'mpesa_daraja', environment: 'simulate', journal_id: mpesaJournal?.id, shortcode_or_account: '522522', account_ref_field: 'gr_no', supported_currencies: 'KES', callback_url: '/api/v1/payments/webhook/mpesa_daraja/1', auto_reconcile: true, state: 'enabled', company_id: oerb.id });
+  const provKcb = c('payment.provider', { name: 'KCB Buni / PesaLink Direct Bank Transfer', code: 'kcb_buni', driver: 'kcb_buni', environment: 'simulate', journal_id: mpesaJournal?.id, shortcode_or_account: '110022334455', account_ref_field: 'gr_no', supported_currencies: 'KES,USD,GBP', callback_url: '/api/v1/payments/webhook/kcb_buni/2', auto_reconcile: true, state: 'enabled', company_id: oerb.id });
+  c('payment.provider', { name: 'Pesapal / Card Checkout (Visa & Mastercard)', code: 'pesapal', driver: 'pesapal', environment: 'simulate', journal_id: mpesaJournal?.id, account_ref_field: 'invoice_name', supported_currencies: 'KES,USD,GBP,EUR', callback_url: '/api/v1/payments/webhook/pesapal/3', auto_reconcile: true, state: 'test', company_id: oerb.id });
+  const pmManual = c('payment.method', { name: 'Manual Bank / Cash', code: 'manual', payment_type: 'both', active: true });
+  const pmMobile = c('payment.method', { name: 'Mobile Money (M-Pesa / Airtel)', code: 'mobile_money', payment_type: 'both', active: true });
+  c('payment.method', { name: 'Card / Online Gateway', code: 'card', payment_type: 'inbound', active: true });
+
+  if (mpesaJournal) {
+    c('account.payment.method.line', { name: 'M-Pesa / Direct Settlement (Instant)', journal_id: mpesaJournal.id, payment_type: 'inbound', payment_method_id: pmMobile.id, payment_provider_id: provMpesa.id, company_id: oerb.id });
+    c('account.payment.method.line', { name: 'Cheque / Pending Bank Deposit (Outstanding Receipts)', journal_id: mpesaJournal.id, payment_type: 'inbound', payment_method_id: pmManual.id, payment_provider_id: provKcb.id, payment_account_id: accOutRec.id, company_id: oerb.id });
+    c('account.payment.method.line', { name: 'Vendor EFT / Cheque (Outstanding Payments)', journal_id: mpesaJournal.id, payment_type: 'outbound', payment_method_id: pmManual.id, payment_account_id: accOutPay.id, company_id: oerb.id });
+  }
+
+  c('account.bank.feed.config', { name: 'KCB Bank Statement (CSV / Buni)', journal_id: mpesaJournal?.id, bank_id: bnk1.id, driver: 'kcb_buni', file_format: 'csv', date_col: 'Transaction Date', narration_col: 'Narrative', reference_col: 'Reference No', debit_col: 'Debit', credit_col: 'Credit', balance_col: 'Running Balance', webhook_url: '/api/v1/banking/feed/1/webhook', auto_reconcile: true, active: true, company_id: oerb.id });
+  c('account.bank.feed.config', { name: 'M-Pesa Org Portal Statement (CSV)', journal_id: mpesaJournal?.id, driver: 'mpesa_portal', file_format: 'csv', date_col: 'Completion Time', narration_col: 'Details', reference_col: 'Receipt No.', debit_col: 'Withdrawn', credit_col: 'Paid In', balance_col: 'Balance', webhook_url: '/api/v1/banking/feed/2/webhook', auto_reconcile: true, active: true, company_id: oerb.id });
+  c('ir.cron', { name: 'Scheduled Live Bank API Feed Sync', method: 'finance.bank_feed_sync', cron: '0 */4 * * *', channel: 'root.finance', model: 'account.bank.feed.config', active: false, company_id: oerb.id });
+  c('ir.cron', { name: 'Scheduled Hybrid External Accounting Sync', method: 'finance.external_accounting_sync', cron: '0 23 * * *', channel: 'root.finance', model: 'account.external.connector', active: false, company_id: oerb.id });
+  c('account.reconcile.model', { name: 'Auto-Match Tuition Invoices by GR / Invoice Ref', sequence: 10, rule_type: 'invoice_matching', auto_reconcile: true, active: true, company_id: oerb.id });
+  c('account.reconcile.model', { name: 'Auto-Book Bank Charges & Excise Duty', sequence: 20, rule_type: 'writeoff_button', match_text_contains: 'LEDGER FEE,BANK CHARGE,EXCISE,COMMISSION,M-PESA CHARGE', account_id: accBankChg.id, auto_reconcile: true, active: true, company_id: oerb.id });
+  c('account.einvoice.config', { name: 'KRA eTIMS OSCU (Education Exempt Default)', company_id: oerb.id, driver: 'ke_etims_oscu', environment: 'simulate', tax_id_pin: 'P051100001A', device_serial: 'OERB-CU01', auto_fiscalize_on_post: false, active: true });
+
+  const bdg = c('account.budget', { name: 'FY 2026–2027 OERB Consolidated Academic Budget', date_from: '2026-01-01', date_to: '2026-12-31', state: 'validate', company_id: oerb.id });
+  c('account.budget.line', { budget_id: bdg.id, account_id: accTuit.id, name: 'Termly Tuition Revenue Target', planned_amount: 15000000, company_id: oerb.id });
+  c('account.budget.line', { budget_id: bdg.id, account_id: findAccountByCodeOrType(store, '600100', 'expense', oerb.id).id, name: 'Teaching & Faculty Payroll Budget', planned_amount: 6500000, company_id: oerb.id });
+
+  c('account.external.connector', { name: 'QuickBooks Online — OERB Group Ledger Bridge', company_id: oerb.id, platform: 'quickbooks_online', sync_mode: 'summary_gl_push', environment: 'simulate', sync_from_date: '2026-01-01', active: true });
+  c('account.external.connector', { name: 'Tally Prime XML — Accountant Audit Export', company_id: oerb.id, platform: 'tally_prime', sync_mode: 'summary_gl_push', environment: 'simulate', sync_from_date: '2026-01-01', active: true });
 
   seedInstalledModules(c);
   store.ensureSecurityBootstrap();

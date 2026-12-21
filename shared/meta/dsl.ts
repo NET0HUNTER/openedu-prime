@@ -7,7 +7,7 @@
 export type FieldType =
   | 'char' | 'text' | 'html' | 'integer' | 'float' | 'monetary' | 'boolean'
   | 'date' | 'datetime' | 'selection' | 'many2one' | 'one2many' | 'many2many'
-  | 'image' | 'priority';
+  | 'image' | 'priority' | 'binary';
 
 export interface FieldDef {
   name: string;
@@ -63,7 +63,7 @@ export interface ModelDef {
   search: { panel?: string; groupBy: string[] };
   ribbon?: { field: string; value: string; label: string };
   company: boolean;
-  portal?: { studentField?: string; partnerField?: string };
+  portal?: { studentField?: string; partnerField?: string; userField?: string };
 }
 
 const TYPE_ALIAS: Record<string, FieldType> = {
@@ -72,7 +72,7 @@ const TYPE_ALIAS: Record<string, FieldType> = {
   bool: 'boolean', boolean: 'boolean', date: 'date', datetime: 'datetime',
   sel: 'selection', selection: 'selection', m2o: 'many2one', many2one: 'many2one',
   o2m: 'one2many', one2many: 'one2many', m2m: 'many2many', many2many: 'many2many',
-  image: 'image', priority: 'priority', binary: 'text',
+  image: 'image', priority: 'priority', binary: 'binary',
 };
 
 export function humanize(name: string): string {
@@ -149,10 +149,10 @@ export interface ModelSpec {
   groupBy?: string;
   ribbon?: string; // "state=done:DONE"
   nocompany?: boolean;
-  portal?: { studentField?: string; partnerField?: string };
+  portal?: { studentField?: string; partnerField?: string; userField?: string };
 }
 
-const SCALAR_SKIP: FieldType[] = ['one2many', 'many2many', 'html', 'text', 'image'];
+const SCALAR_SKIP: FieldType[] = ['one2many', 'many2many', 'html', 'text', 'image', 'binary'];
 
 export function defineModel(name: string, string: string, spec: ModelSpec): ModelDef {
   const fields = parseFields(spec.f);

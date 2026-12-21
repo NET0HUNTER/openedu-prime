@@ -1,0 +1,17 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Segoe UI,35,&H00FFFFFF,&H0000D7FF,&H142E1507,&H00000000,-1,0,0,0,100,100,0,0,3,10,0,2,140,140,26,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.45,0:00:03.77,Default,,0,0,0,,From admissions and interactive learning to M-Pesa fees,
+Dialogue: 0,0:00:03.77,0:00:06.81,Default,,0,0,0,,confidential staff self-service, and real-time boardroom
+Dialogue: 0,0:00:06.81,0:00:08.67,Default,,0,0,0,,dashboards— that is SabiEdu.
+Dialogue: 0,0:00:09.40,0:00:12.84,Default,,0,0,0,,Let us partner to transform every campus in your school group.

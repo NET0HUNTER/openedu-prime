@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeftRight } from 'lucide-react';
-import type { ModelDef } from '@shared/meta/index';
+import { checkModelAccess, type ModelDef } from '@shared/meta/index';
+import { useErp } from '../../context/ErpContext';
 import type { Rec } from '../../lib/types';
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format';
 
@@ -19,6 +20,8 @@ const PLAIN_STATE_MODELS = new Set(['op.assignment', 'op.exam.session', 'op.exam
 export const ListView: React.FC<ListViewProps> = ({
   modelDef, records, currency, onOpenRecord, selectedIds = [], onToggleSelect, onToggleSelectAll,
 }) => {
+  const { user } = useErp();
+  const canCreate = checkModelAccess(modelDef.name, (user?.role || 'admin') as any, 'create').allowed;
   const defaultCols = modelDef.list.filter((c) => modelDef.fields[c]);
   const [visibleCols, setVisibleCols] = useState<string[]>(defaultCols);
   const [showColPicker, setShowColPicker] = useState(false);
@@ -156,7 +159,11 @@ export const ListView: React.FC<ListViewProps> = ({
           {records.length === 0 ? (
             <tr>
               <td colSpan={cols.length + 2} className="px-4 py-16 text-center text-slate-400 text-sm">
-                No records found. Click <strong>New</strong> to create a {modelDef.string}.
+                {canCreate ? (
+                  <>No records found. Click <strong>New</strong> to create a {modelDef.string}.</>
+                ) : (
+                  <>No items to display yet.</>
+                )}
               </td>
             </tr>
           ) : (

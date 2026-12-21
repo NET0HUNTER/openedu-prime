@@ -9,6 +9,7 @@ export * from './dsl.js';
 export * from './menus.js';
 export * from './reports.js';
 export * from './security.js';
+export * from './constraints.js';
 
 export const ALL_MODELS: ModelDef[] = [
   ...coreModels,

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Undo2, Redo2, Plus, Monitor, Folder, ChevronDown, Kanban, List } from 'lucide-react';
-import type { ViewType } from '@shared/meta/index';
+import { Undo2, Redo2, Plus, Monitor, Folder, ChevronDown, Kanban, List, ShieldAlert } from 'lucide-react';
+import { checkModelAccess, type ViewType } from '@shared/meta/index';
 import { useErp } from '../../context/ErpContext';
 import { callKw, apiFetch } from '../../lib/api';
 import type { Rec } from '../../lib/types';
@@ -13,13 +13,18 @@ import { CalendarView, PivotGraphView } from './CalendarPivotGraph';
 const HIDE_DEFAULT_PANEL_MODELS = new Set(['op.student', 'op.course']);
 
 export const UniversalModuleWorkspace: React.FC = () => {
-  const { models, route, navigate, selectedCompanyIds, currencyCode, viewEditorOpen, setViewEditorOpen, showToast, openModel } = useErp();
+  const { models, route, navigate, selectedCompanyIds, currencyCode, viewEditorOpen, setViewEditorOpen, showToast, openModel, user } = useErp();
   const modelName = route.model || 'op.student';
   const modelDef = models[modelName];
   const activeView: ViewType = route.view ?? modelDef?.views[0] ?? 'list';
+  const userRole = (user?.role || 'admin') as any;
+  const canCreate = modelDef ? checkModelAccess(modelDef.name, userRole, 'create').allowed : false;
+  const canWrite = modelDef ? checkModelAccess(modelDef.name, userRole, 'write').allowed : false;
+  const canUnlink = modelDef ? checkModelAccess(modelDef.name, userRole, 'unlink').allowed : false;
 
   const [records, setRecords] = useState<Rec[]>([]);
   const [total, setTotal] = useState(0);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [groupBy, setGroupBy] = useState<string | undefined>(undefined);
   const [panelFilter, setPanelFilter] = useState<Record<string, unknown>>({});
@@ -43,15 +48,23 @@ export const UniversalModuleWorkspace: React.FC = () => {
 
   const loadData = useCallback(async () => {
     if (!modelDef) return;
-    const domain = { ...(route.domain ?? {}), ...panelFilter, ...(quickFilter?.domain ?? {}) };
-    const res = await callKw(modelDef.name, 'search_read', { domain, search });
-    setRecords(res.records ?? []);
-    setTotal(res.total ?? 0);
+    setAccessError(null);
+    try {
+      const domain = { ...(route.domain ?? {}), ...panelFilter, ...(quickFilter?.domain ?? {}) };
+      const res = await callKw(modelDef.name, 'search_read', { domain, search });
+      setRecords(res.records ?? []);
+      setTotal(res.total ?? 0);
+    } catch (err: any) {
+      setRecords([]);
+      setTotal(0);
+      setAccessError(err?.message || `Access denied to ${modelDef.string}`);
+    }
   }, [modelDef, route.domain, panelFilter, quickFilter, search, selectedCompanyIds]);
 
   useEffect(() => {
     setRecords([]);
     setTotal(0);
+    setAccessError(null);
     setCreatingNew(false);
     setIsFormDirty(false);
     setPanelFilter({});
@@ -66,7 +79,7 @@ export const UniversalModuleWorkspace: React.FC = () => {
   }, [loadData]);
 
   useEffect(() => {
-    if (!modelDef?.search.panel) {
+    if (!modelDef?.search.panel || accessError) {
       setPanelItems([]);
       return;
     }
@@ -93,10 +106,47 @@ export const UniversalModuleWorkspace: React.FC = () => {
         }
       })
       .catch(() => setPanelItems([]));
-  }, [modelDef, route.domain]);
+  }, [modelDef, route.domain, accessError]);
 
   if (!modelDef) {
-    return <div className="p-8 text-sm text-slate-500">Loading model metadata ({modelName})...</div>;
+    if (Object.keys(models).length === 0) {
+      return <div className="p-8 text-sm text-slate-500">Loading model metadata ({modelName})...</div>;
+    }
+    return (
+      <div className="max-w-lg mx-auto my-16 p-6 bg-white border border-[#dee2e6] rounded-[4px] text-center space-y-3">
+        <div className="w-11 h-11 rounded-[4px] bg-amber-50 text-amber-600 mx-auto flex items-center justify-center">
+          <ShieldAlert size={22} />
+        </div>
+        <h2 className="text-base font-bold text-slate-900">Page or Model Not Found</h2>
+        <p className="text-xs text-slate-600">
+          The requested workspace <span className="font-mono text-slate-800">{modelName}</span> does not exist.
+        </p>
+        <button
+          onClick={() => navigate(userRole === 'student' || userRole === 'parent' ? { area: 'portal', model: undefined, recordId: undefined } : { area: 'apps', model: undefined, recordId: undefined })}
+          className="px-4 py-1.5 rounded-[4px] bg-[var(--oe-brand-primary)] text-white text-xs font-semibold hover:bg-[var(--oe-brand-primary-dark)]"
+        >
+          {userRole === 'student' || userRole === 'parent' ? 'Back to My Portal' : 'Back to Apps Menu'}
+        </button>
+      </div>
+    );
+  }
+
+  if (accessError) {
+    return (
+      <div className="max-w-lg mx-auto my-16 p-6 bg-white border border-[#dee2e6] rounded-[4px] text-center space-y-3">
+        <div className="w-11 h-11 rounded-[4px] bg-rose-50 text-rose-600 mx-auto flex items-center justify-center">
+          <ShieldAlert size={22} />
+        </div>
+        <h2 className="text-base font-bold text-slate-900">Access Restricted</h2>
+        <p className="text-xs text-slate-600">{accessError}</p>
+        <button
+          onClick={() => navigate(userRole === 'student' || userRole === 'parent' ? { area: 'portal', model: undefined, recordId: undefined } : { area: 'apps', model: undefined, recordId: undefined })}
+          className="px-4 py-1.5 rounded-[4px] bg-[var(--oe-brand-primary)] text-white text-xs font-semibold hover:bg-[var(--oe-brand-primary-dark)]"
+        >
+          {userRole === 'student' || userRole === 'parent' ? 'Back to My Portal' : 'Back to Apps Menu'}
+        </button>
+      </div>
+    );
   }
 
   const showForm = creatingNew || Boolean(route.recordId) || activeView === 'form';
@@ -247,8 +297,8 @@ export const UniversalModuleWorkspace: React.FC = () => {
           recordId={route.recordId}
           selectedIds={selectedIds}
           onClearSelection={() => setSelectedIds([])}
-          onSaveForm={showForm ? () => setSaveSignal((s) => s + 1) : undefined}
-          onDiscardForm={showForm ? () => {
+          onSaveForm={showForm && (creatingNew ? canCreate : canWrite) ? () => setSaveSignal((s) => s + 1) : undefined}
+          onDiscardForm={showForm && (creatingNew ? canCreate : canWrite) ? () => {
             if (creatingNew) {
               setCreatingNew(false);
               setIsFormDirty(false);
@@ -268,12 +318,12 @@ export const UniversalModuleWorkspace: React.FC = () => {
             const nxt = records[(currentIdx + 1) % records.length];
             if (nxt) navigate({ recordId: nxt.id, view: 'form' });
           } : undefined}
-          onDuplicate={showForm && route.recordId ? handleDuplicate : undefined}
-          onDelete={showForm && route.recordId ? handleDelete : undefined}
-          onArchive={showForm && route.recordId ? handleArchive : undefined}
-          onBulkDuplicate={handleBulkDuplicate}
-          onBulkArchive={handleBulkArchive}
-          onBulkDelete={handleBulkDelete}
+          onDuplicate={showForm && route.recordId && canCreate ? handleDuplicate : undefined}
+          onDelete={showForm && route.recordId && canUnlink ? handleDelete : undefined}
+          onArchive={showForm && route.recordId && canWrite ? handleArchive : undefined}
+          onBulkDuplicate={canCreate ? handleBulkDuplicate : undefined}
+          onBulkArchive={canWrite ? handleBulkArchive : undefined}
+          onBulkDelete={canUnlink ? handleBulkDelete : undefined}
         />
       ) : (
         /* Authentic Odoo 19 Studio / View Editor Sub-Bar matching step_18_shot_1_01d_view_editor_1440 */

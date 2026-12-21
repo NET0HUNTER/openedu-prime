@@ -145,6 +145,54 @@ export const backofficeModels = [
     smart: 'Journal Entry:account.move:id',
     views: 'list,kanban,form,pivot,graph',
   }),
+  M('hr.payslip', 'Employee Payslip', {
+    f: `name:char!:Payslip Name; number:char~:Slip Reference; employee_id:m2o(hr.employee)!:Employee;
+        payslip_run_id:m2o(hr.payslip.run):Payroll Batch;
+        user_id:m2o(res.users):Portal User; date_from:date!=today:From; date_to:date!=today:To;
+        contract_type:sel(permanent=Permanent Faculty|probation=Probationary Faculty|adjunct=Adjunct / Hourly)=permanent;
+        basic_wage:money=0:Basic Salary; allowances:money=0:House & Transport Allowances;
+        gross_wage:money=0:Gross Salary; paye:money=0:Income Tax / PAYE;
+        nssf:money=0:Social Security / NSSF; nhif:money=0:Health Insurance / SHIF;
+        housing_levy:money=0:Statutory Levy / AHL;
+        other_deductions:money=0:Pension / Other Deductions;
+        total_deductions:money=0:Total Deductions; net_wage:money=0:Net Salary;
+        payment_method:sel(bank=Direct Bank Transfer|mpesa=Mobile Money B2C|cheque=Cheque)=bank;
+        bank_name:char:Bank Name;
+        bank_account_no:char:Account Number;
+        move_id:m2o(account.move):Accounting Entry; journal_id:m2o(account.journal):Payroll Journal;
+        company_id:m2o(res.company);
+        state:sel(draft=Draft|verify=Waiting Verification|done=Done|paid=Paid|cancel=Cancelled)=done;
+        note:text:HR & Payroll Notes`,
+    buttons: 'action_compute_sheet:Compute Sheet:draft,verify@; action_verify:Verify:draft>verify; action_done:!Confirm & Sign:draft,verify>done; action_paid:!Mark Paid & Post GL:done@; action_disburse_b2c:Disburse M-Pesa B2C:done,paid@; action_cancel:Cancel:draft,verify>cancel; action_draft:Set to Draft:cancel>draft',
+    smart: 'Journal Entry:account.move:id',
+    tabs: 'Salary Breakdown:basic_wage,allowances,gross_wage,total_deductions,net_wage|Statutory & Deductions:paye,nssf,nhif,housing_levy,other_deductions|Payment & GL:payment_method,bank_name,bank_account_no,journal_id,move_id|Notes:note',
+    views: 'list,form,pivot,graph',
+  }),
+  M('hr.payslip.run', 'Payroll Batch Run', {
+    f: `name:char!:Batch Name; date_start:date!=today:Period Start; date_end:date!=today:Period End;
+        journal_id:m2o(account.journal):Payroll Journal;
+        slip_ids:o2m(hr.payslip,payslip_run_id):Payslips;
+        total_gross:money~:Total Gross=0; total_net:money~:Total Net=0;
+        company_id:m2o(res.company);
+        state:sel(draft=Draft|verify=Computed|close=Paid & Posted)=draft`,
+    buttons: 'action_generate_payslips:!Generate Staff Payslips:draft@; action_compute_batch:Recompute All:draft,verify@; action_pay_batch:!Pay & Post Batch to GL:draft,verify@',
+    tabs: 'Payslips:slip_ids',
+    list: 'name,date_start,date_end,total_gross,total_net,state',
+    views: 'list,form',
+  }),
+  M('hr.salary.rule', 'Payroll Salary Rule', {
+    f: `name:char!:Rule Name; code:char!:Code; sequence:integer=10;
+        category:sel(basic=Basic|allowance=Allowance|tax=Income Tax|social=Social Security|health=Health Insurance|levy=Statutory Levy|deduction=Other Deduction)=deduction;
+        calc_type:sel(percent_gross=Percentage of Gross|percent_basic=Percentage of Basic|fixed=Fixed Amount|progressive_bands=Progressive Tax Bands)=percent_gross;
+        rate:float=0:Rate (%) or Fixed Amount; cap_amount:money=0:Max Cap (0 = No Cap);
+        relief_amount:money=0:Personal Relief; bands_json:text:Progressive Bands JSON;
+        expense_account_id:m2o(account.account):Debit / Expense Account;
+        liability_account_id:m2o(account.account):Credit / Payable Account;
+        active:bool=true; company_id:m2o(res.company)`,
+    buttons: 'load_preset:!Load Statutory Preset:*@',
+    list: 'sequence,code,name,category,calc_type,rate,cap_amount,active',
+    views: 'list,form',
+  }),
   M('multi.request', 'Approval Request', {
     f: `name:char!; approval_type_id:m2o(multi.approval.type);
         approval_type:sel(fee_waiver=Fee Waiver / Scholarship|private_igcse=Private IGCSE Subject|procurement=CapEx Purchase|withdrawal=Caution Refund)=fee_waiver;
@@ -248,29 +296,51 @@ export const backofficeModels = [
   M('account.move', 'Invoice / Fee Statement', {
     f: `name:char~!; move_type:sel(out_invoice=Student / Customer Invoice|in_invoice=Vendor Bill|out_refund=Credit Note / Caution Refund|in_refund=Vendor Refund|entry=Journal Entry)=out_invoice;
         partner_id:m2o(res.partner)!:Customer; student_id:m2o(op.student):Student; admission_id:m2o(op.admission);
-        fee_category:sel(tuition=Termly Tuition|admission=Admission Fee|caution=Caution Money Deposit|clubs=Paid Specialist Club|transport=School Transport|exam_board=CAIE / Edexcel Exam Fee|other=Other)=tuition;
+        fee_category:sel(tuition=Termly Tuition|admission=Admission Fee|caution=Caution Money Deposit|clubs=Paid Specialist Club|transport=School Transport|exam_board=CAIE / Edexcel Exam Fee|library_fine=Library Overdue Fine|facility=Campus Facility Hire|other=Other)=tuition;
         invoice_date:date!=today; invoice_date_due:date!; date:date=today; line_description:char:Fee Breakdown;
-        amount_total:money!; amount_residual:money~:Balance Due; etims_cu_no:char~:KRA eTIMS CU Invoice No;
+        amount_untaxed:money~:Untaxed Amount; amount_tax:money~:Tax Amount;
+        amount_total:money!; amount_residual:money~:Balance Due;
+        etims_cu_no:char~:E-Invoice / Fiscal Ref; einvoice_qr_url:char~:Fiscal Verification URL; einvoice_status:sel(not_sent=Not Sent|sent=Fiscalized|error=Error)=not_sent;
         ref:char; payment_reference:char; payment_count:integer=0;
+        reversed_entry_id:m2o(account.move):Reversed Entry;
+        origin_payment_id:m2o(account.payment):Origin Payment;
+        statement_line_id:m2o(account.bank.statement.line):Bank Statement Line;
+        fiscal_position_id:m2o(account.fiscal.position):Fiscal Position;
         journal_id:m2o(account.journal); currency_id:m2o(res.currency); company_id:m2o(res.company);
+        checked:bool:Reviewed / Checked=false;
+        inalterable_hash:char~:Audit Hash (SHA-256);
+        deferred_start_date:date:Deferred Start; deferred_end_date:date:Deferred End;
         invoice_line_ids:o2m(account.move.line,move_id):Invoice Lines; narration:text:Terms and Conditions;
         state:sel(draft=Draft|posted=Posted|cancel=Cancelled)=draft;
         payment_state:sel(not_paid=Not Paid|in_payment=In Payment|partial=Partially Paid|paid=Paid|reversed=Reversed)=not_paid`,
-    list: 'name,partner_id,invoice_date,invoice_date_due,amount_total,payment_state,state',
-    tabs: 'Invoice Lines:invoice_line_ids|Journal Items:invoice_line_ids|Other Info:move_type,fee_category,admission_id,etims_cu_no,line_description,ref,payment_reference',
-    buttons: 'action_post:!Confirm:draft@; action_register_payment:!Pay:posted@; action_invoice_sent:Send:posted@; action_print_pdf:Print:posted@; pay_mpesa:Pay via M-Pesa:posted@; action_reverse:Credit Note:posted@; button_draft:Reset to Draft:posted,cancel>draft; button_cancel:Cancel:draft>cancel; mark_paid:Mark Paid:posted@; send_invoice:!Send:posted@; print_invoice:!Print:posted@; action_credit_note:Credit Note:posted@; action_reset_to_draft:Reset to Draft:posted,cancel>draft; cancel:Cancel:draft>cancel',
+    list: 'name,partner_id,invoice_date,invoice_date_due,amount_total,amount_residual,payment_state,state',
+    tabs: 'Invoice Lines:invoice_line_ids|Journal Items:invoice_line_ids|Other Info:move_type,journal_id,fee_category,fiscal_position_id,deferred_start_date,deferred_end_date,admission_id,reversed_entry_id,etims_cu_no,einvoice_status,line_description,ref,payment_reference,checked,inalterable_hash',
+    buttons: 'action_post:!Confirm:draft@; action_register_payment:!Pay:posted@; action_invoice_sent:Send:posted@; action_print_pdf:Print:posted@; pay_mpesa:Pay Online:posted@; action_reverse:Credit Note:posted@; action_generate_deferred_entries:Post Deferrals:posted@; button_set_checked:Mark Reviewed:posted@; button_draft:Reset to Draft:posted,cancel>draft; button_cancel:Cancel:draft>cancel; mark_paid:Mark Paid:posted@; send_invoice:!Send:posted@; print_invoice:!Print:posted@; action_credit_note:Credit Note:posted@; action_reset_to_draft:Reset to Draft:posted,cancel>draft; cancel:Cancel:draft>cancel',
     smart: 'Payments:account.payment:move_id',
     views: 'list,kanban,form,pivot,graph',
-    ribbon: 'payment_state=paid:PAID; payment_state=in_payment:IN PAYMENT; state=posted:CONFIRMED; state=cancel:CANCELLED',
+    ribbon: 'payment_state=paid:PAID; payment_state=in_payment:IN PAYMENT; payment_state=reversed:REVERSED; state=posted:CONFIRMED; state=cancel:CANCELLED',
     portal: { studentField: 'student_id', partnerField: 'partner_id' },
   }),
-  M('account.move.line', 'Invoice Line', {
-    f: `move_id:m2o(account.move)!:Invoice; name:char!:Product / Description;
-        account_id:m2o(account.account); product_id:m2o(product.template);
-        account_name:char:Account=400000 Academic Tuition Revenue;
-        quantity:float!=1; price_unit:money!:Price; tax_label:char:Taxes=0% Exempt;
-        price_subtotal:money~:Amount; company_id:m2o(res.company)`,
-    list: 'name,product_id,quantity,price_unit,tax_label,price_subtotal',
+  M('account.move.line', 'Journal Item / Invoice Line', {
+    f: `move_id:m2o(account.move)!:Journal Entry;
+        display_type:sel(product=Product Line|tax=Tax Line|payment_term=Receivable / Payable|line_section=Section|line_note=Note)=product;
+        date:date=today; date_maturity:date:Due Date;
+        journal_id:m2o(account.journal):Journal; partner_id:m2o(res.partner):Partner;
+        name:char!:Label / Description;
+        account_id:m2o(account.account):Account; product_id:m2o(product.template);
+        account_name:char:Account Label=400000 Academic Tuition Revenue;
+        quantity:float!=1; price_unit:money=0:Price;
+        tax_ids:m2m(account.tax):Taxes; tax_line_id:m2o(account.tax):Originator Tax;
+        tax_label:char:Tax Label=0% Exempt;
+        price_subtotal:money~:Subtotal;
+        debit:money=0:Debit; credit:money=0:Credit; balance:money~:Balance;
+        amount_currency:money=0:Amount in Currency; currency_id:m2o(res.currency);
+        amount_residual:money~:Residual; reconciled:bool~:Reconciled=false;
+        matching_number:char~:Matching;
+        deferred_start_date:date:Deferred Start; deferred_end_date:date:Deferred End;
+        company_id:m2o(res.company)`,
+    list: 'date,move_id,account_id,partner_id,name,debit,credit,balance,matching_number',
+    views: 'list,form,pivot,graph',
   }),
   M('purchase.order', 'Purchase Order', {
     f: `name:char~!; priority:priority=0; partner_id:m2o(res.partner)!:Vendor;
@@ -281,7 +351,7 @@ export const backofficeModels = [
         amount_total:money!; invoice_count:integer=0; incoming_picking_count:integer=1;
         company_id:m2o(res.company);
         state:sel(draft=RFQ|sent=RFQ Sent|to approve=To Approve|purchase=Purchase Order|cancel=Cancelled)=draft`,
-    buttons: 'action_rfq_send:!Send RFQ:draft,sent@; button_confirm:!Confirm Order:draft,sent>purchase; button_approve:!Approve Order:to approve>purchase; action_view_picking:!Receive:purchase@; button_draft:Set to Draft:cancel>draft; button_cancel:Cancel:draft,sent,to approve,purchase>cancel; confirm:!Confirm Order:draft,sent>purchase',
+    buttons: 'action_rfq_send:!Send RFQ:draft,sent@; button_confirm:!Confirm Order:draft,sent>purchase; button_approve:!Approve Order:to approve>purchase; action_view_picking:!Receive:purchase@; action_create_bill:!Create Bill:purchase@; button_draft:Set to Draft:cancel>draft; button_cancel:Cancel:draft,sent,to approve,purchase>cancel; confirm:!Confirm Order:draft,sent>purchase',
     smart: 'Receipt:stock.picking:partner_id|Vendor Bills:account.move:partner_id',
     tabs: 'Products:order_line,order_summary|Other Information:date_approve,picking_type_id,company_id',
     views: 'list,kanban,form,pivot,graph,calendar',
@@ -766,54 +836,119 @@ export const backofficeModels = [
         partner_type:sel(customer=Customer|supplier=Vendor)=customer;
         partner_id:m2o(res.partner)!; student_id:m2o(op.student); amount:money!;
         date:date!=today; journal_id:m2o(account.journal)!;
-        payment_method_line_id:char=Manual; memo:char; move_id:m2o(account.move);
+        payment_method_line_id:char=Manual;
+        method_line_id:m2o(account.payment.method.line):Payment Method Clearing Rule;
+        memo:char;
+        move_id:m2o(account.move):Invoice / Bill;
+        journal_entry_id:m2o(account.move):Payment Journal Entry;
+        provider_id:m2o(payment.provider):Payment Gateway;
+        provider_reference:char:Gateway Reference;
+        is_reconciled:bool~:Reconciled=false;
         currency_id:m2o(res.currency); company_id:m2o(res.company);
         batch_payment_id:m2o(account.batch.payment);
         state:sel(draft=Draft|in_process=In Process|paid=Paid|cancel=Cancelled|rejected=Rejected)=draft`,
-    buttons: 'action_post:!Confirm:draft>in_process; action_validate:!Validate:in_process>paid; action_draft:Reset to Draft:in_process,cancel,rejected>draft; action_cancel:Cancel:draft,in_process>cancel; action_reject:Reject:in_process>rejected; action_refund_wizard:Refund:paid@',
+    buttons: 'action_post:!Confirm:draft@; action_validate:!Validate:in_process@; action_draft:Reset to Draft:in_process,cancel,rejected@; action_cancel:Cancel:draft,in_process@; action_reject:Reject:in_process>rejected; action_refund_wizard:Refund:paid@',
     smart: 'Invoices:account.move:id',
-    list: 'date,name,journal_id,payment_type,partner_id,amount,state',
+    list: 'date,name,journal_id,payment_type,partner_id,amount,is_reconciled,state',
     views: 'list,kanban,form,graph,pivot',
   }),
   M('account.batch.payment', 'Batch Payment', {
     f: `name:char~!; batch_type:sel(customer=Customer|vendor=Vendor)=customer;
         journal_id:m2o(account.journal)!; date:date!=today;
-        payment_ids:m2m(account.payment); company_id:m2o(res.company);
+        payment_ids:m2m(account.payment); amount_total:money~:Total Amount=0;
+        company_id:m2o(res.company);
         state:sel(draft=Draft|sent=Sent|reconciled=Reconciled)=draft`,
-    buttons: 'validate_batch_button:!Validate:draft>sent; print_batch_payment:Print:sent@',
-    list: 'name,date,journal_id,batch_type,state',
+    buttons: 'validate_batch_button:!Validate:draft@; print_batch_payment:Print:sent,reconciled@',
+    list: 'name,date,journal_id,batch_type,amount_total,state',
     views: 'list,kanban,form',
   }),
   M('account.journal', 'Accounting Journal', {
-    f: `name:char!; code:char!; type:sel(sale=Sales / Tuition|purchase=Purchases|bank=Bank & M-Pesa|cash=Cash|credit=Credit|general=Miscellaneous)=bank;
-        default_account_id:m2o(account.account); suspense_account_id:m2o(account.account);
-        default_account:char; company_id:m2o(res.company); active:bool=true`,
-    smart: 'Journal Items:account.move.line:journal_id',
-    list: 'name,type,code,company_id',
+    f: `name:char!; code:char!; type:sel(sale=Sales / Tuition|purchase=Purchases|bank=Bank / Mobile Money|cash=Cash|credit=Credit Card|general=Miscellaneous)=bank;
+        default_account_id:m2o(account.account):Default GL Account;
+        suspense_account_id:m2o(account.account):Bank Suspense Account;
+        profit_account_id:m2o(account.account):Profit / Gain Account;
+        loss_account_id:m2o(account.account):Loss / Charges Account;
+        bank_account_id:m2o(res.partner.bank):Linked Bank Account;
+        bank_id:m2o(res.bank):Bank Institution;
+        bank_statements_source:sel(manual=Manual Entry|file_import=File Import (CSV/OFX/MT940/CAMT.053)|online_sync=Bank API / Open Banking|webhook_feed=Instant Gateway Webhook)=file_import;
+        restrict_mode_hash_table:bool:Lock Posted Entries with SHA-256 Hash=true;
+        currency_id:m2o(res.currency):Currency;
+        default_account:char:Account Label;
+        payment_method_line_ids:o2m(account.payment.method.line,journal_id):Payment Methods;
+        company_id:m2o(res.company); active:bool=true`,
+    smart: 'Journal Items:account.move.line:journal_id|Bank Statements:account.bank.statement:journal_id',
+    tabs: 'Journal Entries:default_account_id,suspense_account_id,profit_account_id,loss_account_id,bank_account_id,bank_id,bank_statements_source,currency_id|Payment Methods:payment_method_line_ids|Advanced Settings:restrict_mode_hash_table,default_account,active',
+    list: 'name,type,code,bank_id,bank_statements_source,company_id',
     views: 'kanban,list,form',
     kanban: { title: 'name', sub: 'code,type', groupBy: 'none' },
   }),
+  M('account.payment.method.line', 'Journal Payment Method Line', {
+    f: `name:char!:Label; journal_id:m2o(account.journal)!:Journal;
+        payment_type:sel(inbound=Incoming Payments|outbound=Outgoing Payments)=inbound;
+        payment_method_id:m2o(payment.method):Payment Method;
+        payment_provider_id:m2o(payment.provider):Payment Gateway;
+        payment_account_id:m2o(account.account):Outstanding Receipts / Payments Account;
+        sequence:integer=10; company_id:m2o(res.company)`,
+    list: 'sequence,name,journal_id,payment_type,payment_provider_id,payment_account_id',
+    views: 'list,form',
+  }),
   M('account.account', 'Chart of Accounts', {
-    f: `code:char!; name:char!; account_type:sel(asset_receivable=Receivable|liability_payable=Payable|asset_cash=Bank and Cash|asset_current=Current Assets|asset_non_current=Non-current Assets|liability_current=Current Liabilities|liability_non_current=Non-current Liabilities|equity=Equity|income=Income|expense=Expenses)=income;
+    f: `code:char!; name:char!;
+        account_type:sel(asset_receivable=Receivable|liability_payable=Payable|asset_cash=Bank and Cash|asset_current=Current Assets|asset_fixed=Fixed Assets|asset_non_current=Non-current Assets|liability_current=Current Liabilities|liability_non_current=Non-current Liabilities|equity=Equity|income=Income|income_other=Other Income|expense=Expenses|expense_depreciation=Depreciation|off_balance=Off-Balance)=income;
+        reconcile:bool:Allow Reconciliation=false;
+        current_balance:money~:Live GL Balance;
+        currency_id:m2o(res.currency):Account Currency;
         company_id:m2o(res.company); deprecated:bool=false`,
-    list: 'code,name,account_type,company_id',
+    smart: 'Journal Items:account.move.line:account_id',
+    list: 'code,name,account_type,reconcile,current_balance,company_id',
     views: 'list,kanban,form',
   }),
   M('account.tax', 'Tax', {
     f: `name:char!; type_tax_use:sel(sale=Sales|purchase=Purchases|none=None)=sale;
-        amount_type:sel(percent=Percentage|fixed=Fixed)=percent; amount:float=0;
+        amount_type:sel(percent=Percentage|fixed=Fixed|division=Percentage Tax Included|group=Group of Taxes)=percent;
+        amount:float=0; price_include:bool:Included in Price=false;
+        tax_exigibility:sel(on_invoice=Based on Invoice|on_payment=Based on Payment (Cash Basis))=on_invoice;
+        account_id:m2o(account.account):Tax GL Account;
+        refund_account_id:m2o(account.account):Refund Tax GL Account;
+        cash_basis_transition_account_id:m2o(account.account):Cash Basis Transition Account;
+        children_tax_ids:m2m(account.tax):Child Taxes (for Group Tax);
+        repartition_line_ids:o2m(account.tax.repartition.line,tax_id):Tax Repartition;
         company_id:m2o(res.company); active:bool=true`,
-    list: 'name,type_tax_use,amount_type,amount,company_id',
+    tabs: 'Definition:account_id,refund_account_id,children_tax_ids,repartition_line_ids|Advanced Options:price_include,tax_exigibility,cash_basis_transition_account_id,active',
+    list: 'name,type_tax_use,amount_type,amount,price_include,account_id,company_id',
     views: 'list,kanban,form',
   }),
-  M('account.payment.term', 'Payment Terms', {
-    f: 'name:char!; note:text; company_id:m2o(res.company); active:bool=true',
+  M('account.tax.repartition.line', 'Tax Repartition Line', {
+    f: `tax_id:m2o(account.tax)!:Tax; document_type:sel(invoice=Invoice|refund=Refund)=invoice;
+        repartition_type:sel(base=Base|tax=of Tax)=tax; factor_percent:float=100;
+        account_id:m2o(account.account):Account; company_id:m2o(res.company)`,
+    list: 'tax_id,document_type,repartition_type,factor_percent,account_id',
+    views: 'list,form',
+  }),
+  M('account.partial.reconcile', 'Partial Reconciliation', {
+    f: `debit_move_id:m2o(account.move.line)!:Debit Item; credit_move_id:m2o(account.move.line)!:Credit Item;
+        debit_move_header_id:m2o(account.move):Debit Entry; credit_move_header_id:m2o(account.move):Credit Entry;
+        amount:money!:Reconciled Amount; full_reconcile_id:m2o(account.full.reconcile):Full Match;
+        max_date:date=today; company_id:m2o(res.company)`,
+    list: 'max_date,debit_move_header_id,credit_move_header_id,amount,full_reconcile_id',
+    views: 'list,form',
+  }),
+  M('account.full.reconcile', 'Full Reconciliation', {
+    f: 'name:char~!:Matching Number; company_id:m2o(res.company)',
     list: 'name,company_id',
+    views: 'list,form',
+  }),
+  M('account.payment.term', 'Payment Terms', {
+    f: 'name:char!; days_due:integer=30:Days Until Due; note:text; company_id:m2o(res.company); active:bool=true',
+    list: 'name,days_due,company_id',
     views: 'list,kanban,form',
   }),
   M('account.fiscal.position', 'Fiscal Position', {
-    f: 'name:char!; company_id:m2o(res.company); active:bool=true',
-    list: 'name,company_id',
+    f: `name:char!; country_id:m2o(res.country);
+        tax_src_id:m2o(account.tax):Tax on Product; tax_dest_id:m2o(account.tax):Tax to Apply;
+        account_src_id:m2o(account.account):Source Account; account_dest_id:m2o(account.account):Mapped Account;
+        company_id:m2o(res.company); active:bool=true`,
+    list: 'name,tax_src_id,tax_dest_id,company_id',
     views: 'list,kanban,form',
   }),
   M('account.journal.group', 'Journal Group / Multi-Ledger', {
@@ -824,20 +959,37 @@ export const backofficeModels = [
   M('account.asset.asset', 'Asset', {
     f: `name:char!; code:char; category_id:m2o(account.asset.category)!;
         date:date!=today; value:money!; salvage_value:money=0; value_residual:money;
+        method:sel(linear=Linear / Straight-Line|degressive=Declining Balance|degressive_then_linear=Declining then Straight-Line)=linear;
+        method_number:integer=5:Number of Depreciations; method_period:integer=12:Months per Period;
+        method_progress_factor:float=0.3:Declining Factor;
         partner_id:m2o(res.partner); invoice_id:m2o(account.move);
+        disposal_date:date; disposal_value:money=0; disposal_move_id:m2o(account.move);
+        depreciation_line_ids:o2m(account.asset.depreciation.line,asset_id):Depreciation Board;
         company_id:m2o(res.company);
         state:sel(draft=Draft|open=Running|oe_paused=Paused|close=Closed)=draft`,
-    buttons: 'validate:!Confirm:draft>open; compute_depreciation_board:Compute Depreciation:draft@; action_oe_resume:Resume:oe_paused>open; action_oe_sell:Sell:open>close; action_oe_dispose:Dispose:open>close; set_to_draft:Set to Draft:open,close>draft',
-    smart: 'Posted Entries:account.move:id',
+    buttons: 'validate:!Confirm:draft@; compute_depreciation_board:Compute Depreciation:draft,open@; action_oe_pause:Pause:open>oe_paused; action_oe_resume:Resume:oe_paused>open; action_oe_modify:Modify Depreciation:open,oe_paused@; action_oe_sell:Sell:open@; action_oe_dispose:Dispose:open@; set_to_draft:Set to Draft:open,close>draft',
+    smart: 'Depreciation Lines:account.asset.depreciation.line:asset_id',
+    tabs: 'Depreciation Board:depreciation_line_ids|Depreciation Parameters:method,method_number,method_period,method_progress_factor,salvage_value,partner_id,invoice_id,disposal_date,disposal_value,disposal_move_id',
     list: 'name,code,category_id,date,value,value_residual,state',
     views: 'list,kanban,form',
+  }),
+  M('account.asset.depreciation.line', 'Asset Depreciation Line', {
+    f: `name:char!; asset_id:m2o(account.asset.asset)!:Asset; sequence:integer=1;
+        depreciation_date:date!=today; amount:money!:Depreciation Amount;
+        depreciated_value:money~:Cumulative Depreciation; remaining_value:money~:Remaining Value;
+        move_id:m2o(account.move):Journal Entry; move_posted_check:bool~:Posted=false;
+        company_id:m2o(res.company)`,
+    buttons: 'create_move:!Post Depreciation Entry:*@',
+    list: 'sequence,depreciation_date,asset_id,amount,depreciated_value,remaining_value,move_id,move_posted_check',
+    views: 'list,form',
   }),
   M('account.asset.category', 'Asset Category', {
     f: `name:char!; journal_id:m2o(account.journal); account_asset_id:m2o(account.account);
         account_depreciation_id:m2o(account.account); account_expense_depreciation_id:m2o(account.account);
+        method:sel(linear=Linear|degressive=Declining Balance|degressive_then_linear=Declining then Straight-Line)=linear;
         method_time:sel(number=Number of Depreciations|end=Ending Date)=number;
         method_number:integer=5; method_period:integer=12; company_id:m2o(res.company)`,
-    list: 'name,journal_id,method_number,method_period',
+    list: 'name,journal_id,method,method_number,method_period',
     views: 'list,kanban,form',
   }),
   M('account.asset.request', 'Asset Request', {
@@ -859,19 +1011,29 @@ export const backofficeModels = [
   }),
   M('res.currency', 'Currency', {
     nocompany: true,
-    f: 'name:char!; symbol:char!; active:bool=true',
-    list: 'name,symbol,active',
+    f: `name:char!; symbol:char!; rate:float=1:Current Rate (per Base);
+        rate_ids:o2m(res.currency.rate,currency_id):Exchange Rates; active:bool=true`,
+    tabs: 'Exchange Rate History:rate_ids',
+    list: 'name,symbol,rate,active',
     views: 'list,kanban,form',
   }),
-  M('account.change.lock.date', 'Change Lock Dates', {
-    f: 'fiscalyear_lock_date:date; tax_lock_date:date; company_id:m2o(res.company)',
-    views: 'form',
-  }),
-  M('asset.depreciation.confirmation.wizard', 'Generate Asset Entries', {
-    f: 'date:date=today; company_id:m2o(res.company)',
+  M('res.currency.rate', 'Currency Exchange Rate', {
+    f: `currency_id:m2o(res.currency)!:Currency; name:date!=today:Date;
+        rate:float!=1:Rate (Units per Base Currency); company_id:m2o(res.company)`,
+    list: 'name,currency_id,rate,company_id',
     views: 'list,form',
   }),
-  M('l10n_us_1099.wizard', '1099 Tax Report Wizard', {
+  M('account.change.lock.date', 'Change Lock Dates', {
+    f: 'fiscalyear_lock_date:date; tax_lock_date:date; sale_lock_date:date; purchase_lock_date:date; company_id:m2o(res.company)',
+    list: 'company_id,fiscalyear_lock_date,tax_lock_date',
+    views: 'list,form',
+  }),
+  M('asset.depreciation.confirmation.wizard', 'Generate Asset Entries', {
+    f: 'date:date=today; company_id:m2o(res.company); posted_count:integer~:Entries Posted=0',
+    buttons: 'action_post_depreciation:!Post Due Depreciation Entries:*@',
+    views: 'list,form',
+  }),
+  M('l10n_us_1099.wizard', 'Tax Localization Wizard', {
     f: 'tax_year:char=2026; company_id:m2o(res.company)',
     views: 'form',
   }),
@@ -888,19 +1050,189 @@ export const backofficeModels = [
     f: 'name:char; category_id:m2o(account.asset.category); asset_date:date; gross_value:money; depreciation_value:money; residual_value:money',
     views: 'graph,pivot',
   }),
+  M('account.budget', 'Campus / Departmental Budget', {
+    f: `name:char!:Budget Name; date_from:date!=today; date_to:date!=today;
+        company_id:m2o(res.company);
+        line_ids:o2m(account.budget.line,budget_id):Budget Lines;
+        state:sel(draft=Draft|confirm=Confirmed|validate=Approved|done=Closed)=draft`,
+    buttons: 'action_confirm:!Confirm:draft>confirm; action_validate:!Approve:confirm>validate; action_done:Close:validate>done',
+    tabs: 'Budget Lines:line_ids',
+    list: 'name,date_from,date_to,company_id,state',
+    views: 'list,form',
+  }),
+  M('account.budget.line', 'Budget Line', {
+    f: `budget_id:m2o(account.budget)!:Budget; account_id:m2o(account.account)!:GL Account;
+        name:char:Description; planned_amount:money!:Planned Budget;
+        practical_amount:money~:Actual (Posted GL)=0; variance_amount:money~:Variance=0;
+        company_id:m2o(res.company)`,
+    list: 'account_id,name,planned_amount,practical_amount,variance_amount',
+    views: 'list,form',
+  }),
+  M('account.bank.feed.config', 'Bank Feed & Statement Profile', {
+    f: `name:char!:Bank Profile Name; journal_id:m2o(account.journal)!:Bank / Mobile Money Journal;
+        bank_id:m2o(res.bank):Bank Institution;
+        driver:sel(manual_file=Universal File Import (CSV/XLSX/OFX/MT940/CAMT.053)|kcb_buni=KCB Buni Bank API|equity_jenga=Equity Jenga API|coop_connect=Co-op Bank Connect|ncba_api=NCBA Bank API|stanbic_api=Stanbic Bank API|mpesa_portal=M-Pesa Org Portal Statement|plaid=Plaid Open Banking|yodlee=Yodlee Open Banking|saltedge=Salt Edge Open Banking|gocardless=GoCardless Bank Account Data|custom_rest=Custom Bank REST / Webhook)=manual_file;
+        file_format:sel(csv=CSV|xlsx=Excel (.xlsx)|ofx=OFX / QFX|mt940=SWIFT MT940|camt053=ISO 20022 CAMT.053)=csv;
+        skip_header_rows:integer=0:Skip Leading Header Rows;
+        date_format:sel(auto=Auto-Detect|yyyy-mm-dd=YYYY-MM-DD|dd/mm/yyyy=DD/MM/YYYY|mm/dd/yyyy=MM/DD/YYYY)=auto;
+        date_col:char=Date:Date Column; narration_col:char=Description:Narration Column;
+        reference_col:char=Reference:Reference Column;
+        debit_col:char=Debit:Debit / Withdrawal Column; credit_col:char=Credit:Credit / Deposit Column;
+        amount_col:char:Single Signed Amount Column (Optional);
+        balance_col:char=Balance:Running Balance Column;
+        api_base_url:char:API Endpoint URL; client_id:char:Client / App ID;
+        api_key:char:Encrypted API Key / Bearer Token;
+        client_secret:char:Encrypted Client Secret;
+        webhook_secret:char:Encrypted Webhook Signing Secret;
+        webhook_url:char~:Inbound Bank IPN Webhook URL;
+        last_synced_at:datetime~:Last API Sync;
+        auto_reconcile:bool:Auto-Match Incoming Transactions=true;
+        active:bool=true; company_id:m2o(res.company)`,
+    buttons: 'load_bank_preset:Load Bank Mapping Preset:*@; action_test_feed:Test Bank Feed:*@; action_sync_feed:!Sync Live Bank Feed:*@',
+    tabs: 'Column Mapping (File Import):file_format,skip_header_rows,date_format,date_col,narration_col,reference_col,debit_col,credit_col,amount_col,balance_col|API & Webhook Feed:api_base_url,client_id,api_key,client_secret,webhook_secret,webhook_url,last_synced_at,auto_reconcile',
+    list: 'name,journal_id,bank_id,driver,file_format,auto_reconcile,active',
+    views: 'list,form',
+  }),
+  M('account.bank.statement', 'Bank Statement', {
+    f: `name:char~!:Statement Reference; journal_id:m2o(account.journal)!:Bank / Mobile Money Journal;
+        feed_config_id:m2o(account.bank.feed.config):Bank Profile;
+        date:date!=today:Statement Date;
+        balance_start:money=0:Starting Balance; balance_end_real:money=0:Ending Balance;
+        line_ids:o2m(account.bank.statement.line,statement_id):Transactions;
+        company_id:m2o(res.company);
+        state:sel(open=In Progress|posted=Reconciled)=open`,
+    buttons: 'action_auto_reconcile:!Auto-Reconcile Transactions:open@; action_post:!Mark Reconciled:open@',
+    tabs: 'Transactions:line_ids',
+    list: 'name,journal_id,date,balance_start,balance_end_real,state',
+    views: 'list,form',
+  }),
+  M('account.bank.statement.line', 'Bank Statement Transaction', {
+    f: `statement_id:m2o(account.bank.statement)!:Statement; journal_id:m2o(account.journal):Journal;
+        date:date!=today; payment_ref:char!:Narration / Reference;
+        partner_name:char:Counterparty; partner_id:m2o(res.partner):Matched Contact;
+        student_id:m2o(op.student):Matched Student;
+        amount:money!:Signed Amount (+In / -Out);
+        transaction_ref:char:Bank / Gateway Ref;
+        move_id:m2o(account.move):Suspense GL Entry;
+        matched_payment_id:m2o(account.payment):Matched Pending Payment;
+        matched_invoice_id:m2o(account.move):Matched Invoice / Bill;
+        matched_account_id:m2o(account.account):Matched GL Account;
+        is_reconciled:bool~:Reconciled=false;
+        company_id:m2o(res.company)`,
+    buttons: 'action_reconcile:!Reconcile Line:*@',
+    list: 'date,payment_ref,transaction_ref,amount,partner_id,matched_payment_id,matched_invoice_id,is_reconciled',
+    views: 'list,form',
+  }),
+  M('account.reconcile.model', 'Bank Reconciliation Rule', {
+    f: `name:char!:Rule Name; sequence:integer=10;
+        rule_type:sel(invoice_matching=Match Open Invoices / Student GR No|writeoff_button=Auto-Book Bank Charges / Interest|suspense_hold=Hold Unidentified Fee Deposits)=invoice_matching;
+        match_text_contains:char:Narration Contains (Comma-Separated Keywords);
+        account_id:m2o(account.account):Counterpart GL Account;
+        journal_id:m2o(account.journal):Restrict to Journal (Optional);
+        auto_reconcile:bool:Auto-Validate Match=true;
+        active:bool=true; company_id:m2o(res.company)`,
+    list: 'sequence,name,rule_type,match_text_contains,account_id,auto_reconcile,active',
+    views: 'list,form',
+  }),
+  M('account.einvoice.config', 'E-Invoicing & Fiscalization Profile', {
+    f: `name:char!:Profile Name; company_id:m2o(res.company)!;
+        driver:sel(none=Disabled / Exempt Institution|ke_etims_oscu=Kenya KRA eTIMS OSCU|ke_etims_vscu=Kenya KRA eTIMS VSCU|uk_mtd=UK HMRC Making Tax Digital|eu_peppol_ubl=EU Peppol UBL 3.0|custom_api=Custom Fiscal Authority API)=none;
+        environment:sel(simulate=Simulation|sandbox=Sandbox|production=Production)=simulate;
+        tax_id_pin:char:Institution Tax PIN / VAT ID;
+        device_serial:char:Control Unit / Device Serial;
+        api_endpoint:char:Fiscal API Endpoint URL;
+        api_key:char:Encrypted API Key / Auth Token;
+        cmc_key:char:Encrypted CMC / Signing Key;
+        auto_fiscalize_on_post:bool:Auto-Fiscalize on Invoice Confirm=true;
+        active:bool=true`,
+    buttons: 'action_test_fiscal:!Test Fiscal Connection:*@',
+    list: 'name,company_id,driver,environment,tax_id_pin,auto_fiscalize_on_post,active',
+    views: 'list,form',
+  }),
+  M('account.external.connector', 'External Accounting Platform Sync', {
+    f: `name:char!:Connector Name; company_id:m2o(res.company):Campus / Company (Blank = Group);
+        platform:sel(quickbooks_online=QuickBooks Online|xero=Xero|sage_cloud=Sage Business Cloud|tally_prime=Tally Prime (XML)|zoho_books=Zoho Books|odoo_external=External Odoo Accounting|accountant_pack_export=Universal Accountant Export (IIF/CSV)|generic_webhook=Custom Accounting Webhook)=quickbooks_online;
+        sync_mode:sel(disabled=Standalone (No External Sync)|summary_gl_push=Hybrid: Push Summarized GL Journals|full_bidirectional=Hybrid: Full Bidirectional Sync)=summary_gl_push;
+        environment:sel(simulate=Dry-Run / Simulation|sandbox=Sandbox|production=Production)=simulate;
+        api_base_url:char:Platform API URL / Tally HTTP Host;
+        tenant_or_realm_id:char:Company / Realm / Tenant ID;
+        client_id:char:OAuth Client ID / App Key;
+        client_secret:char:Encrypted OAuth Client Secret;
+        access_token:char:Encrypted OAuth Access Token;
+        refresh_token:char:Encrypted OAuth Refresh Token;
+        api_key:char:Encrypted API Key (Optional);
+        webhook_secret:char:Encrypted Signing Secret;
+        sync_from_date:date=today:Sync Transactions From;
+        last_sync_at:datetime~:Last Synced;
+        last_sync_status:char~:Last Status;
+        mapping_ids:o2m(account.external.mapping,connector_id):Account & Tax Mappings;
+        sync_log_ids:o2m(account.sync.log,connector_id):Sync History;
+        active:bool=true`,
+    buttons: 'action_auto_map_accounts:Auto-Map COA:*@; action_pull_accounts:Pull External COA:*@; action_test_connection:Test Connection:*@; action_sync_now:!Sync Now:*@',
+    smart: 'Sync Logs:account.sync.log:connector_id|Mappings:account.external.mapping:connector_id',
+    tabs: 'Chart of Accounts Mappings:mapping_ids|Credentials & Endpoint:api_base_url,tenant_or_realm_id,client_id,client_secret,access_token,refresh_token,api_key,webhook_secret,environment,sync_from_date|Sync History:sync_log_ids',
+    list: 'name,platform,sync_mode,environment,last_sync_at,last_sync_status,active',
+    views: 'kanban,list,form',
+  }),
+  M('account.external.mapping', 'External Account / Tax Mapping', {
+    f: `connector_id:m2o(account.external.connector)!:Connector;
+        mapping_type:sel(account=Chart of Accounts|tax=Tax Code|journal=Bank / Journal|campus=Campus / Class / Cost Center)=account;
+        local_account_id:m2o(account.account):Local Account;
+        local_tax_id:m2o(account.tax):Local Tax;
+        local_journal_id:m2o(account.journal):Local Journal;
+        local_company_id:m2o(res.company):Local Campus;
+        external_id:char!:External ID / Code; external_name:char:External Label;
+        company_id:m2o(res.company)`,
+    list: 'connector_id,mapping_type,local_account_id,external_id,external_name',
+    views: 'list,form',
+  }),
+  M('account.sync.log', 'External Accounting Sync Log', {
+    f: `connector_id:m2o(account.external.connector)!:Connector;
+        sync_date:datetime=now; direction:sel(push=Push to External|pull=Pull from External)=push;
+        sync_mode:char; model_name:char; local_record_ids:char:Local Record IDs;
+        external_ref:char:External Voucher / Batch ID;
+        idempotency_key:char~:Idempotency Key;
+        records_count:integer=0; total_amount:money=0;
+        payload_preview:text:Generated Payload Preview;
+        state:sel(pending=Pending|synced=Synced|failed=Failed|conflict=Conflict)=synced;
+        error_message:text; company_id:m2o(res.company)`,
+    buttons: 'action_retry:!Retry Sync:failed,conflict@',
+    list: 'sync_date,connector_id,direction,model_name,records_count,total_amount,external_ref,state',
+    views: 'list,form',
+  }),
   M('product.category', 'Product Category', {
-    f: 'name:char!; parent_id:m2o(product.category)',
+    f: 'name:char!; parent_id:m2o(product.category); property_account_income_id:m2o(account.account):Income Account; property_account_expense_id:m2o(account.account):Expense Account',
     list: 'name,parent_id',
     views: 'list,form',
   }),
   M('payment.provider', 'Payment Provider', {
-    f: 'name:char!; code:char!; state:sel(disabled=Disabled|enabled=Enabled|test=Test Mode)=enabled; company_id:m2o(res.company)',
-    list: 'name,code,state,company_id',
+    f: `name:char!; code:char!:Provider Code;
+        driver:sel(mpesa_daraja=Safaricom M-Pesa Daraja (STK/C2B/B2C)|airtel_money=Airtel Money|kcb_buni=KCB Buni Gateway|equity_jenga=Equity Jenga Payment Gateway|coop_connect=Co-op Bank Connect|pesalink=PesaLink IPN|pesapal=Pesapal|flutterwave=Flutterwave|paystack=Paystack|stripe=Stripe Cards|paypal=PayPal|bank_transfer=Manual Bank Transfer / Deposit Slip|custom_webhook=Custom Payment Gateway)=mpesa_daraja;
+        environment:sel(simulate=Simulation (Instant)|sandbox=Sandbox|production=Production)=simulate;
+        journal_id:m2o(account.journal):Settlement Journal;
+        shortcode_or_account:char:Paybill / Till / Merchant ID;
+        country_code:char=KE:ISO Country Code;
+        account_ref_field:sel(gr_no=Student Admission No (GR No)|invoice_name=Invoice Number)=gr_no;
+        fee_bearer:sel(institution=Institution Absorbs Fee|payer=Payer Pays Gateway Fee)=institution;
+        supported_currencies:char=KES,USD,GBP,EUR;
+        api_base_url:char:Gateway Base URL (Optional);
+        consumer_key:char:Encrypted Consumer Key / Client ID;
+        consumer_secret:char:Encrypted Consumer Secret / Client Secret;
+        passkey:char:Encrypted Passkey (M-Pesa / PIN);
+        api_key:char:Encrypted Secret API Key (Stripe / Paystack / Flw);
+        webhook_secret:char:Encrypted Webhook Signing Secret;
+        callback_url:char~:Webhook Callback URL;
+        auto_reconcile:bool:Auto-Reconcile Invoice on Settlement=true;
+        state:sel(disabled=Disabled|enabled=Enabled|test=Test Mode)=enabled;
+        company_id:m2o(res.company)`,
+    buttons: 'action_test_connection:!Test Gateway Connection:*@; action_register_c2b_urls:Register C2B URLs:*@',
+    tabs: 'Gateway Configuration:driver,environment,journal_id,shortcode_or_account,country_code,account_ref_field,fee_bearer,supported_currencies,auto_reconcile|Encrypted Credentials & Webhook:api_base_url,consumer_key,consumer_secret,passkey,api_key,webhook_secret,callback_url',
+    list: 'name,driver,environment,shortcode_or_account,journal_id,state,company_id',
     views: 'kanban,list,form',
   }),
   M('payment.method', 'Payment Method', {
-    f: 'name:char!; code:char!; active:bool=true',
-    list: 'name,code,active',
+    f: 'name:char!; code:char!; payment_type:sel(inbound=Inbound|outbound=Outbound|both=Both)=both; active:bool=true',
+    list: 'name,code,payment_type,active',
     views: 'list,kanban,form',
   }),
   M('exchange.rate.sync.error', 'Exchange Rate Sync Error', {

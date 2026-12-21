@@ -15,6 +15,7 @@ export const MODEL_REPORTS: Record<string, ReportDefinition[]> = {
     { id: 'student_library_card', name: 'Library ID Card', model: 'op.student', reportType: 'pdf', actionName: 'openeducat_library.report_student_library_card', description: 'Official campus library borrower pass with barcode' },
     { id: 'student_attendance_summary', name: 'Attendance Summary', model: 'op.student', reportType: 'pdf', actionName: 'openeducat_student_attendance_enterprise.report_student_attendance_summary', description: 'Historical roll-call attendance register summary' },
     { id: 'student_dossier', name: 'Student Academic Dossier & Profile', model: 'op.student', reportType: 'pdf', description: 'Full academic transcript, progression history, and compliance dossier' },
+    { id: 'student_fee_statement', name: 'Student Running Fee Statement', model: 'op.student', reportType: 'pdf', actionName: 'account.report_student_fee_statement', description: 'Chronological running ledger of all invoices, scholarships, credit notes, and payments' },
   ],
   'op.admission': [
     { id: 'student_admission_letter', name: 'Student Admission Letter', model: 'op.admission', reportType: 'pdf', actionName: 'openeducat_admission_esign.report_admission_letter_request', description: 'Formal letter of acceptance and enrollment confirmation' },
@@ -40,11 +41,20 @@ export const MODEL_REPORTS: Record<string, ReportDefinition[]> = {
     { id: 'employee_badge', name: 'Print Badge', model: 'hr.employee', reportType: 'pdf', actionName: 'hr.print_employee_badge', description: 'Employee photo identification badge with barcode' },
     { id: 'staff_id_badge', name: 'Staff Identity Badge', model: 'hr.employee', reportType: 'pdf', description: 'Staff badge with TSC number, department, and campus access tier' },
   ],
+  'hr.payslip': [
+    { id: 'employee_payslip_pdf', name: 'Employee Payslip PDF', model: 'hr.payslip', reportType: 'pdf', actionName: 'hr_payroll.report_payslip', description: 'Official monthly salary slip with earnings, statutory deductions, and net pay' },
+  ],
   'op.session': [
     { id: 'session_timetable', name: 'Class Timetable Schedule Matrix', model: 'op.session', reportType: 'pdf', actionName: 'openeducat_timetable.report_timetable', description: 'Weekly schedule breakdown by interval slot, room, faculty, and stream' },
   ],
   'op.attendance.sheet': [
     { id: 'attendance_register_sheet', name: 'Roll-Call Attendance Sheet', model: 'op.attendance.sheet', reportType: 'pdf', actionName: 'openeducat_attendance.report_attendance_sheet', description: 'Class attendance register with present, late, and absentee records' },
+  ],
+  'op.attendance.register': [
+    { id: 'attendance_register_monthly_matrix', name: 'Monthly Class Attendance Register', model: 'op.attendance.register', reportType: 'pdf', actionName: 'openeducat_attendance.report_monthly_matrix', description: 'Students x Dates monthly roll-call matrix with Boys/Girls totals and term %' },
+  ],
+  'op.batch': [
+    { id: 'attendance_monthly_matrix', name: 'Monthly Class Attendance Register', model: 'op.batch', reportType: 'pdf', actionName: 'openeducat_attendance.report_batch_monthly_matrix', description: 'Stream monthly roll-call register with Boys/Girls daily totals and attendance %' },
   ],
   'gradebook.gradebook': [
     { id: 'official_transcript', name: 'Official Academic Transcript (CAIE / Edexcel)', model: 'gradebook.gradebook', reportType: 'pdf', actionName: 'gradebook.report_transcript', description: 'Official transcript stamped with British curriculum grading scales and GPA' },
